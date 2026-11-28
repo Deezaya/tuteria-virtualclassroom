@@ -6,9 +6,9 @@ import { DEFAULT_TAB_ID, type Leading } from "./model/schema";
 import type { AssetService } from "./sync/assetService";
 import { findLeaderView, readPresence } from "./sync/presence";
 import type { BoardPair } from "./sync/useBoardPair";
-import { AddDialog } from "./ui/AddDialog";
 import { TabBar } from "./ui/TabBar";
 import { Toolbar } from "./ui/Toolbar";
+import { ImportCard, useBoardImport } from "./ui/useBoardImport";
 
 /** How often this person's cursor position is shared. */
 const CURSOR_SEND_MS = 100;
@@ -61,7 +61,7 @@ type BoardSurfaceProps = {
   subscribeUrls(listener: () => void): () => void;
 };
 
-/** The board on screen: canvas, toolbar, tabs and the add dialog. */
+/** The board on screen: canvas, toolbar, tabs and file uploads. */
 export function BoardSurface({
   pair,
   assets,
@@ -79,8 +79,6 @@ export function BoardSurface({
   const engineRef = useRef<BoardEngine | null>(null);
   const [engine, setEngine] = useState<BoardEngine | null>(null);
   const [notice, setNotice] = useState("");
-  /** The "Add to board" dialog, with a dropped file to start from. */
-  const [addDialog, setAddDialog] = useState<{ file: File | null } | null>(null);
   /** Leading Mode as seen by a student: following, or waiting for the tutor. */
   const [follow, setFollow] = useState<"following" | "waiting" | null>(null);
   const editableRef = useRef(canEdit);
@@ -89,6 +87,10 @@ export function BoardSurface({
   const isLeaderRef = useRef(isLeader);
   isLeaderRef.current = isLeader;
   const { getProvider, subscribeAwareness, subscribeDetach } = pair;
+  const importer = useBoardImport(engine, assets, setNotice);
+  // A PDF dropped on the board is added straight away.
+  const addPdfRef = useRef(importer.addPdf);
+  addPdfRef.current = importer.addPdf;
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -104,7 +106,7 @@ export function BoardSurface({
 
     const instance = new BoardEngine(stage, canvas, {
       assets,
-      onPdfDropped: (file) => setAddDialog({ file }),
+      onPdfDropped: (file) => void addPdfRef.current(file),
       onCursorMove(world) {
         latestCursor = world;
         if (cursorTimer !== null) return;
@@ -308,7 +310,6 @@ export function BoardSurface({
         onStyle={(patch) => engine?.setStyle(patch)}
         onTool={(id) => engine?.setTool(id)}
         onUndo={() => engine?.undo()}
-        onAdd={() => setAddDialog({ file: null })}
         onZoomFit={() => engine?.zoomToContent()}
         onZoomIn={() => engine?.zoomIn()}
         onZoomOut={() => engine?.zoomOut()}
@@ -318,10 +319,13 @@ export function BoardSurface({
       />
       {engine && (
         <TabBar
+          addOptions={{ page: snapshot.canManageTabs, pdf: snapshot.canAddPdf, image: snapshot.canUpload }}
           canManage={snapshot.canManageTabs}
           current={snapshot.tab}
           describePdf={(pdfId) => engine.describePdf(pdfId)}
           onAdd={() => engine.addTab()}
+          onAddImage={(file) => void importer.addImage(file)}
+          onAddPdf={(file) => void importer.addPdf(file)}
           onDelete={(id) => engine.deleteTab(id)}
           onRemovePdf={(pdfId) => engine.removePdf(pdfId)}
           onRename={(id, name) => engine.renameTab(id, name)}
@@ -357,7 +361,8 @@ export function BoardSurface({
             {leading.name} is leading. Students follow their view.
           </div>
         )}
-        {notice && (
+        <ImportCard onCancel={importer.cancel} onDismiss={importer.dismiss} state={importer.state} />
+        {notice && !importer.state && (
           <div aria-live="polite" className="tb-notice" role="status">
             {notice}
           </div>
@@ -371,18 +376,6 @@ export function BoardSurface({
           <div className="classroom-whiteboard-loading">Connecting to board…</div>
         ) : null}
       </div>
-      {addDialog && engine && (snapshot.canUpload || snapshot.canAddPdf) && (
-        <AddDialog
-          assets={assets}
-          canAddImage={snapshot.canUpload}
-          canAddPdf={snapshot.canAddPdf}
-          canUseTabs={snapshot.canManageTabs}
-          engine={engine}
-          initialFile={addDialog.file}
-          onClose={() => setAddDialog(null)}
-          onNotice={setNotice}
-        />
-      )}
     </div>
   );
 }

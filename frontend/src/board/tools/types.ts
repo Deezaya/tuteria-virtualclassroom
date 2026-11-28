@@ -4,7 +4,17 @@ import type { Camera } from "../engine/camera";
 import type { Bounds, Point } from "../engine/geometry";
 import type { ItemGeometry } from "../engine/items";
 
-export type ShapeKind = "rect" | "ellipse" | "line" | "arrow";
+/** Shape tools. "dottedLine" draws a line item marked dashed. */
+export type ShapeKind =
+  | "rect"
+  | "ellipse"
+  | "triangle"
+  | "rightTriangle"
+  | "hexagon"
+  | "octagon"
+  | "line"
+  | "dottedLine"
+  | "arrow";
 export type ToolId =
   | "select"
   | "hand"

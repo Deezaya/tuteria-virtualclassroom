@@ -55,12 +55,19 @@ export type StrokeItem = ItemBase & {
 export type RectItem = ItemBase & { type: "rect"; w: number; h: number };
 export type EllipseItem = ItemBase & { type: "ellipse"; w: number; h: number };
 
+/** Shapes drawn as a closed outline of straight sides, filling their box. */
+export const POLYGON_TYPES = ["triangle", "rightTriangle", "hexagon", "octagon"] as const;
+export type PolygonType = (typeof POLYGON_TYPES)[number];
+export type PolygonItem = ItemBase & { type: PolygonType; w: number; h: number };
+
 export type LineItem = ItemBase & {
   type: "line" | "arrow";
   /** [x1, y1, x2, y2], relative to the item's x and y. */
   points: number[];
   arrowStart: boolean;
   arrowEnd: boolean;
+  /** Drawn as a row of dots. */
+  dashed: boolean;
 };
 
 export type TextItem = ItemBase & {
@@ -91,14 +98,18 @@ export type BoardItem =
   | StrokeItem
   | RectItem
   | EllipseItem
+  | PolygonItem
   | LineItem
   | TextItem
   | ImageItem
   | PdfPageItem;
 export type ItemType = BoardItem["type"];
 
+/** Outlined shapes that can have a fill. */
+export type ShapeItem = RectItem | EllipseItem | PolygonItem;
+
 /** Items with a box that can be resized and rotated. */
-export type BoxItem = RectItem | EllipseItem | TextItem | ImageItem | PdfPageItem;
+export type BoxItem = ShapeItem | TextItem | ImageItem | PdfPageItem;
 
 export type BoardAsset = {
   id: string;
@@ -167,6 +178,10 @@ export function readItem(id: string, map: ItemMap): BoardItem | null {
       };
     case "rect":
     case "ellipse":
+    case "triangle":
+    case "rightTriangle":
+    case "hexagon":
+    case "octagon":
       return { ...base, type, w: num(map, "w", 1), h: num(map, "h", 1) };
     case "line":
     case "arrow": {
@@ -178,6 +193,7 @@ export function readItem(id: string, map: ItemMap): BoardItem | null {
         points: points.length >= 4 ? points.slice(0, 4) : [0, 0, 0, 0],
         arrowStart: map.get("arrowStart") === true,
         arrowEnd: map.get("arrowEnd") === true,
+        dashed: map.get("dashed") === true,
       };
     }
     case "text": {
@@ -271,10 +287,18 @@ export function readLeading(value: unknown): Leading | null {
   return { by, name: typeof name === "string" && name ? name.slice(0, 80) : "Tutor" };
 }
 
+export function isPolygon(item: BoardItem): item is PolygonItem {
+  return (POLYGON_TYPES as readonly string[]).includes(item.type);
+}
+
+/** Rectangles, ellipses and polygons: outlined, and may be filled. */
+export function isShape(item: BoardItem): item is ShapeItem {
+  return item.type === "rect" || item.type === "ellipse" || isPolygon(item);
+}
+
 export function isBoxItem(item: BoardItem): item is BoxItem {
   return (
-    item.type === "rect" ||
-    item.type === "ellipse" ||
+    isShape(item) ||
     item.type === "text" ||
     item.type === "image" ||
     item.type === "pdfPage"

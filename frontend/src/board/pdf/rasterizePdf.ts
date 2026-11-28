@@ -52,15 +52,6 @@ export async function renderPdfPageToBlob(
   return { blob, ...size };
 }
 
-/** Draws a small preview of a page into an existing canvas. */
-export async function renderPdfThumbnail(
-  pdf: PDFDocumentProxy,
-  pageNumber: number,
-  canvas: HTMLCanvasElement,
-  width: number,
-): Promise<void> {
-  await drawPage(pdf, pageNumber, width, canvas);
-}
 /** Width, in pixels, each page is drawn at before being saved as a JPEG. */
 const renderWidth = 1100;
 const jpegQuality = 0.78;

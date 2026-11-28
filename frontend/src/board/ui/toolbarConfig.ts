@@ -1,33 +1,50 @@
 import {
   CircleDot,
   Circle,
+  Ellipsis,
   Eraser,
+  Hexagon,
   Highlighter,
   MousePointer2,
   Move,
   MoveUpRight,
   Minus,
+  Octagon,
   Pencil,
   Redo2,
   Shapes,
   Square,
+  Triangle,
+  TriangleRight,
   Type,
   Undo2,
-  Upload,
   type LucideIcon,
 } from "lucide-react";
 import type { ShapeKind, ToolId } from "../tools/types";
 
-type ToolEntry = { kind: "tool"; id: ToolId; label: string; shortcut: string; icon: LucideIcon; edits: boolean };
+/** Thin / Normal / Thick under a drawing tool. */
+export type WidthChoice = { label: string; width: number };
+
+type ToolEntry = {
+  kind: "tool";
+  id: ToolId;
+  label: string;
+  shortcut: string;
+  icon: LucideIcon;
+  edits: boolean;
+  /** A dropdown of line widths, opened by clicking the tool. */
+  widths?: { title: string; choices: WidthChoice[] };
+};
+export type ShapeChoice = { id: ShapeKind; label: string; shortcut?: string; icon: LucideIcon };
 type MenuEntry = {
   kind: "shapes";
   label: string;
   icon: LucideIcon;
-  tools: Array<{ id: ShapeKind; label: string; shortcut: string; icon: LucideIcon }>;
+  sections: Array<{ title: string; tools: ShapeChoice[] }>;
 };
 type ActionEntry = {
   kind: "action";
-  id: "upload" | "undo" | "redo";
+  id: "undo" | "redo";
   label: string;
   shortcut?: string;
   icon: LucideIcon;
@@ -39,10 +56,22 @@ type ActionEntry = {
  */
 export type ToolbarEntry = ToolEntry | MenuEntry | ActionEntry | { kind: "style" } | { kind: "zoom" } | { kind: "size" };
 
+/** The pen's dropdown. The same widths are in the sliders panel. */
+export const PEN_WIDTHS: WidthChoice[] = [
+  { label: "Thin", width: 2 },
+  { label: "Normal", width: 4 },
+  { label: "Thick", width: 8 },
+];
+export const HIGHLIGHTER_CHOICES: WidthChoice[] = [
+  { label: "Thin", width: 12 },
+  { label: "Normal", width: 20 },
+  { label: "Thick", width: 32 },
+];
+
 /**
  * Toolbar groups, left to right, in the reference design's order:
- * colour | select, move | pen, highlighter, eraser | shapes, text, laser,
- * upload | undo, redo, zoom | size. Leading Mode is in the Host controls
+ * colour | select, move | pen, highlighter, eraser | shapes, text, laser |
+ * undo, redo, zoom | size. Files are added from the tab strip's "+". Leading Mode is in the Host controls
  * panel, not here.
  */
 export const TOOLBAR: ToolbarEntry[][] = [
@@ -52,8 +81,24 @@ export const TOOLBAR: ToolbarEntry[][] = [
     { kind: "tool", id: "hand", label: "Move around", shortcut: "H", icon: Move, edits: false },
   ],
   [
-    { kind: "tool", id: "pen", label: "Pen", shortcut: "P", icon: Pencil, edits: true },
-    { kind: "tool", id: "highlighter", label: "Highlighter", shortcut: "M", icon: Highlighter, edits: true },
+    {
+      kind: "tool",
+      id: "pen",
+      label: "Pen",
+      shortcut: "P",
+      icon: Pencil,
+      edits: true,
+      widths: { title: "Pen", choices: PEN_WIDTHS },
+    },
+    {
+      kind: "tool",
+      id: "highlighter",
+      label: "Highlighter",
+      shortcut: "M",
+      icon: Highlighter,
+      edits: true,
+      widths: { title: "Highlighter tool", choices: HIGHLIGHTER_CHOICES },
+    },
     { kind: "tool", id: "eraser", label: "Eraser", shortcut: "E", icon: Eraser, edits: true },
   ],
   [
@@ -61,16 +106,30 @@ export const TOOLBAR: ToolbarEntry[][] = [
       kind: "shapes",
       label: "Shapes",
       icon: Shapes,
-      tools: [
-        { id: "rect", label: "Rectangle", shortcut: "R", icon: Square },
-        { id: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
-        { id: "line", label: "Line", shortcut: "L", icon: Minus },
-        { id: "arrow", label: "Arrow", shortcut: "A", icon: MoveUpRight },
+      sections: [
+        {
+          title: "Shapes",
+          tools: [
+            { id: "rect", label: "Rectangle", shortcut: "R", icon: Square },
+            { id: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
+            { id: "triangle", label: "Triangle", icon: Triangle },
+            { id: "rightTriangle", label: "Right Angle Triangle", icon: TriangleRight },
+            { id: "hexagon", label: "Hexagon", icon: Hexagon },
+            { id: "octagon", label: "Octagon", icon: Octagon },
+          ],
+        },
+        {
+          title: "Lines",
+          tools: [
+            { id: "line", label: "Solid Line", shortcut: "L", icon: Minus },
+            { id: "dottedLine", label: "Dotted Line", icon: Ellipsis },
+            { id: "arrow", label: "Arrow Line", shortcut: "A", icon: MoveUpRight },
+          ],
+        },
       ],
     },
     { kind: "tool", id: "text", label: "Text", shortcut: "T", icon: Type, edits: true },
     { kind: "tool", id: "laser", label: "Laser pointer", shortcut: "K", icon: CircleDot, edits: true },
-    { kind: "action", id: "upload", label: "Add PDF or image", icon: Upload },
   ],
   [
     { kind: "action", id: "undo", label: "Undo", shortcut: "Ctrl+Z", icon: Undo2 },

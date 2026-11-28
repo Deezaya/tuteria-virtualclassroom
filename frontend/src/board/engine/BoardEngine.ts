@@ -1,10 +1,12 @@
-import type { BoardModel, ItemPatch, SchemaStatus } from "../model/BoardModel";
+import { arrangeKeys } from "../model/arrange";
+import type { BoardModel, ItemPatch, NewItem, SchemaStatus } from "../model/BoardModel";
 import { BoardHistory } from "../model/history";
 import {
   BOARD_FONT,
   DEFAULT_TAB_ID,
   DEFAULT_TAB_NAME,
   isPicture,
+  isShape,
   type BoardItem,
   type BoardTab,
 } from "../model/schema";
@@ -114,6 +116,10 @@ const DEFAULT_TABS: readonly BoardTab[] = [
 ];
 const HOME: Camera = { x: 0, y: 0, zoom: 1 };
 const LASER_FADE_MS = 600;
+/** Steps of the selection bar's text size buttons. */
+const TEXT_SIZE_STEPS = [8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 96, 128];
+/** How far a duplicate lands from the original, in screen pixels. */
+const DUPLICATE_OFFSET_PX = 24;
 /** New images take at most this share of the visible board. */
 const IMAGE_FIT = 0.6;
 
@@ -233,10 +239,14 @@ export class BoardEngine implements ToolHost {
       },
     });
     this.selectionBar = new SelectionBar(container, {
-      onDelete: () => this.deleteSelection(),
-      onRemovePdf: () => this.removeSelectedPdf(),
+      onTextSize: (direction) => this.stepTextSize(direction),
       onLock: () => this.lockSelection(),
       onUnlock: () => this.unlockSelection(),
+      onDuplicate: () => this.duplicateSelection(),
+      onForward: () => this.arrangeSelection(1),
+      onBackward: () => this.arrangeSelection(-1),
+      onDelete: () => this.deleteSelection(),
+      onRemovePdf: () => this.removeSelectedPdf(),
     });
     this.cleanups.push(this.history.subscribe(() => this.updateSnapshot()));
     this.tools = {
@@ -247,6 +257,11 @@ export class BoardEngine implements ToolHost {
       eraser: new EraserTool(this),
       rect: new ShapeTool(this, "rect"),
       ellipse: new ShapeTool(this, "ellipse"),
+      triangle: new ShapeTool(this, "triangle"),
+      rightTriangle: new ShapeTool(this, "rightTriangle"),
+      hexagon: new ShapeTool(this, "hexagon"),
+      octagon: new ShapeTool(this, "octagon"),
+      dottedLine: new ShapeTool(this, "dottedLine"),
       line: new ShapeTool(this, "line"),
       arrow: new ShapeTool(this, "arrow"),
       text: new TextTool(this),
@@ -420,7 +435,7 @@ export class BoardEngine implements ToolHost {
         if (!item || item.locked) continue;
         const itemPatch: ItemPatch = {};
         if (patch.stroke !== undefined && !isPicture(item)) itemPatch.stroke = patch.stroke;
-        if (patch.fill !== undefined && (item.type === "rect" || item.type === "ellipse")) {
+        if (patch.fill !== undefined && isShape(item)) {
           itemPatch.fill = patch.fill;
         }
         if (patch.strokeWidth !== undefined && item.type !== "text" && !isPicture(item)) {
@@ -593,6 +608,62 @@ export class BoardEngine implements ToolHost {
     });
     this.deleteFromLayers(ids);
     this.setSelection([]);
+  }
+
+  /**
+   * Copies the selected items a little down and to the right, and selects
+   * the copies. Copies always go in the main document, unlocked.
+   */
+  duplicateSelection(): void {
+    const main = this.getEditableModel();
+    if (!main || this.selection.size === 0) return;
+    this.endGesture(true);
+    const offset = DUPLICATE_OFFSET_PX / this.camera.zoom;
+    const copies: string[] = [];
+    const items = this.getItems().filter((item) => this.selection.has(item.id));
+    this.history.group(() => {
+      for (const item of items) {
+        if (isPicture(item) && !main.getAsset(item.assetId)) {
+          const asset = this.lockedModel?.getAsset(item.assetId);
+          if (asset) main.copyAsset(asset);
+        }
+        const copy: Record<string, unknown> = { ...item };
+        delete copy.z;
+        delete copy.createdBy;
+        delete copy.createdAt;
+        const id = crypto.randomUUID();
+        main.createItem({ ...copy, id, x: item.x + offset, y: item.y + offset, locked: false } as NewItem);
+        copies.push(id);
+      }
+    });
+    this.setSelection(copies);
+  }
+
+  /** Bring forward (1) or send backward (-1), within each item's layer, as one undo step. */
+  arrangeSelection(direction: 1 | -1): void {
+    if (this.selection.size === 0) return;
+    const changes: Array<[BoardModel, Map<string, string>]> = [];
+    for (const model of [this.getEditableModel(), this.getWritableLockedModel()]) {
+      if (!model) continue;
+      const layer = model.getSortedItems().filter((item) => item.tab === this.tab);
+      const keys = arrangeKeys(layer, (id) => this.selection.has(id), direction);
+      if (keys.size > 0) changes.push([model, keys]);
+    }
+    if (changes.length === 0) return;
+    this.endGesture(true);
+    this.history.group(() => changes.forEach(([model, keys]) => model.setOrder(keys)));
+  }
+
+  /** The selection bar's text size buttons: the next size up or down. */
+  stepTextSize(direction: 1 | -1): void {
+    const text = [...this.selection].map((id) => this.getItem(id)).find((item) => item?.type === "text");
+    if (text?.type !== "text") return;
+    const current = text.fontSize;
+    const next =
+      direction === 1
+        ? (TEXT_SIZE_STEPS.find((size) => size > current) ?? TEXT_SIZE_STEPS[TEXT_SIZE_STEPS.length - 1])
+        : ([...TEXT_SIZE_STEPS].reverse().find((size) => size < current) ?? TEXT_SIZE_STEPS[0]);
+    if (next !== current) this.setStyle({ fontSize: next });
   }
 
   /** Deletes items from whichever layer holds them, as one undo step. */
@@ -1249,8 +1320,17 @@ export class BoardEngine implements ToolHost {
       this.selection.size > 0 &&
       this.gesture === null &&
       this.textEditor.editingId === null;
+    const hidden = {
+      area: null,
+      textSize: null,
+      showLock: false,
+      showUnlock: false,
+      showArrange: false,
+      showRemovePdf: false,
+      containerWidth: this.width,
+    };
     if (!visible) {
-      this.selectionBar.update({ area: null, showRemovePdf: false, showLock: false, showUnlock: false, containerWidth: this.width });
+      this.selectionBar.update(hidden);
       return;
     }
     let minX = Infinity;
@@ -1261,10 +1341,15 @@ export class BoardEngine implements ToolHost {
     let pdf = false;
     let lockable = false;
     let unlockable = false;
+    let textSize: number | null = null;
+    let arrangeable = false;
+    const lockedWritable = this.getWritableLockedModel() !== null;
     for (const id of this.selection) {
       const item = this.getItem(id);
       if (!item) continue;
       if (this.canDelete(item)) deletable = true;
+      if (item.type === "text" && textSize === null && this.layerOf(id) === "main") textSize = item.fontSize;
+      if (this.layerOf(id) === "main" || lockedWritable) arrangeable = true;
       if (item.type === "pdfPage" && item.pdfId) pdf = true;
       if (item.locked) unlockable = true;
       else lockable = true;
@@ -1275,7 +1360,7 @@ export class BoardEngine implements ToolHost {
       maxY = Math.max(maxY, b.maxY);
     }
     if (!deletable || minX === Infinity) {
-      this.selectionBar.update({ area: null, showRemovePdf: false, showLock: false, showUnlock: false, containerWidth: this.width });
+      this.selectionBar.update(hidden);
       return;
     }
     const z = this.camera.zoom;
@@ -1286,9 +1371,11 @@ export class BoardEngine implements ToolHost {
         w: (maxX - minX) * z,
         h: (maxY - minY) * z,
       },
-      showRemovePdf: pdf && this.host,
-      showLock: lockable && this.getWritableLockedModel() !== null,
+      textSize,
+      showLock: lockable && lockedWritable,
       showUnlock: unlockable && this.host,
+      showArrange: arrangeable,
+      showRemovePdf: pdf && this.host,
       containerWidth: this.width,
     });
   }
@@ -1305,7 +1392,7 @@ export class BoardEngine implements ToolHost {
     const first = firstId ? this.getItem(firstId) : undefined;
     if (first) {
       if (!isPicture(first)) strokeColor = first.stroke;
-      if (first.type === "rect" || first.type === "ellipse") fillColor = first.fill;
+      if (isShape(first)) fillColor = first.fill;
       if (first.type !== "text" && !isPicture(first)) strokeWidth = first.strokeWidth;
       if (first.type === "text") fontSize = first.fontSize;
     }
@@ -1547,6 +1634,16 @@ export class BoardEngine implements ToolHost {
     if (mod && key === "y") {
       event.preventDefault();
       this.redo();
+      return;
+    }
+    if (mod && key === "d") {
+      event.preventDefault();
+      this.duplicateSelection();
+      return;
+    }
+    if (mod && (event.key === "]" || event.key === "[")) {
+      event.preventDefault();
+      this.arrangeSelection(event.key === "]" ? 1 : -1);
       return;
     }
     if (mod && (key === "=" || key === "+")) {

@@ -5,9 +5,12 @@
 import {
   isBoxItem,
   isPicture,
+  isPolygon,
+  isShape,
   type BoardItem,
-  type BoxItem,
   type LineItem,
+  type PolygonType,
+  type ShapeItem,
   type StrokeItem,
 } from "../model/schema";
 import {
@@ -167,9 +170,63 @@ function linePath(item: LineItem): Path2D {
   return path;
 }
 
-function shapePath(item: BoxItem, w: number, h: number): Path2D {
+/** How far an octagon's corners are cut in, as a share of the side. */
+const OCTAGON_CUT = 1 - Math.SQRT1_2;
+
+/** A polygon's corners in its own box (origin top-left), clockwise. */
+export function polygonPoints(type: PolygonType, w: number, h: number): Point[] {
+  switch (type) {
+    case "triangle":
+      return [{ x: w / 2, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+    case "rightTriangle":
+      // Right angle at the bottom left.
+      return [{ x: 0, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+    case "hexagon":
+      return [
+        { x: w / 2, y: 0 },
+        { x: w, y: h / 4 },
+        { x: w, y: (h * 3) / 4 },
+        { x: w / 2, y: h },
+        { x: 0, y: (h * 3) / 4 },
+        { x: 0, y: h / 4 },
+      ];
+    case "octagon": {
+      const cx = w * OCTAGON_CUT;
+      const cy = h * OCTAGON_CUT;
+      return [
+        { x: cx, y: 0 },
+        { x: w - cx, y: 0 },
+        { x: w, y: cy },
+        { x: w, y: h - cy },
+        { x: w - cx, y: h },
+        { x: cx, y: h },
+        { x: 0, y: h - cy },
+        { x: 0, y: cy },
+      ];
+    }
+  }
+}
+
+function pointInPolygon(point: Point, corners: readonly Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i, i += 1) {
+    const a = corners[i];
+    const b = corners[j];
+    if (a.y > point.y !== b.y > point.y && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function shapePath(item: ShapeItem, w: number, h: number): Path2D {
   const path = new Path2D();
-  if (item.type === "ellipse") {
+  if (isPolygon(item)) {
+    polygonPoints(item.type, w, h).forEach((corner, index) =>
+      index === 0 ? path.moveTo(corner.x, corner.y) : path.lineTo(corner.x, corner.y),
+    );
+    path.closePath();
+  } else if (item.type === "ellipse") {
     path.ellipse(w / 2, h / 2, Math.max(MIN_BOX, w / 2), Math.max(MIN_BOX, h / 2), 0, 0, Math.PI * 2);
   } else if (item.type === "rect" && typeof path.roundRect === "function") {
     path.roundRect(0, 0, w, h, Math.min(8, w / 4, h / 4));
@@ -238,11 +295,12 @@ export function buildGeometry(item: BoardItem): ItemGeometry {
     h = Math.max(MIN_BOX, item.h);
   }
   const box = { x: item.x, y: item.y, w, h, rotation: item.rotation };
-  const pad = item.type === "rect" || item.type === "ellipse" ? item.strokeWidth / 2 : 0;
+  // Sharp polygon corners reach further than half the line width.
+  const pad = isPolygon(item) ? item.strokeWidth : isShape(item) ? item.strokeWidth / 2 : 0;
   return {
     bounds: boxBounds(box, pad),
     box,
-    path: item.type === "rect" || item.type === "ellipse" ? shapePath(item, w, h) : null,
+    path: isShape(item) ? shapePath(item, w, h) : null,
     widthPaths: null,
     halfWidth: item.strokeWidth / 2,
     text,
@@ -289,6 +347,17 @@ export function hitItem(item: BoardItem, geo: ItemGeometry, point: Point, radius
     local.x >= -pad && local.x <= box.w + pad && local.y >= -pad && local.y <= box.h + pad;
   if (item.type === "text" || isPicture(item)) return inside(radius);
   const edge = radius + item.strokeWidth / 2;
+  if (isPolygon(item)) {
+    const corners = polygonPoints(item.type, box.w, box.h);
+    if (item.fill && pointInPolygon(local, corners)) return true;
+    const reach = edge * edge;
+    for (let i = 0; i < corners.length; i += 1) {
+      const a = corners[i];
+      const b = corners[(i + 1) % corners.length];
+      if (distanceToSegmentSquared(local, a.x, a.y, b.x, b.y) <= reach) return true;
+    }
+    return false;
+  }
   if (item.type === "rect") {
     if (item.fill) return inside(edge);
     const insideInner =
@@ -344,6 +413,8 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: BoardItem, geo: It
   if (item.type === "line" || item.type === "arrow") {
     ctx.translate(item.x, item.y);
     ctx.lineWidth = item.strokeWidth;
+    // Dotted: zero-length dashes with round caps draw as dots.
+    if (item.dashed) ctx.setLineDash([0, item.strokeWidth * 2.2]);
     if (geo.path) ctx.stroke(geo.path);
     ctx.restore();
     return;
@@ -358,7 +429,7 @@ export function drawItem(ctx: CanvasRenderingContext2D, item: BoardItem, geo: It
   if (box.rotation !== 0) ctx.rotate(box.rotation);
   ctx.translate(-box.w / 2, -box.h / 2);
 
-  if (item.type === "rect" || item.type === "ellipse") {
+  if (isShape(item)) {
     if (geo.path && item.fill) {
       ctx.fillStyle = item.fill;
       ctx.fill(geo.path);

@@ -371,6 +371,16 @@ export class BoardModel {
     }, LOCAL_ORIGIN);
   }
 
+  /** Changes items' drawing order (their z keys), in one transaction. */
+  setOrder(keys: ReadonlyMap<string, string>): void {
+    this.doc.transact(() => {
+      for (const [id, z] of keys) {
+        const map = this.items.get(id);
+        if (map && isValidKey(z) && map.get("z") !== z) map.set("z", z);
+      }
+    }, LOCAL_ORIGIN);
+  }
+
   deleteItems(ids: Iterable<string>): void {
     this.doc.transact(() => {
       for (const id of ids) this.items.delete(id);

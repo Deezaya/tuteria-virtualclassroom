@@ -10,7 +10,7 @@ const MIN_DRAG_PX = 3;
 
 type Draft = { item: NewItem; createdAt: number; created: boolean };
 
-/** Rectangle, ellipse, line and arrow: drag from one corner (or end) to the other. */
+/** Shapes and lines: drag from one corner (or end) to the other. */
 export class ShapeTool implements Tool {
   readonly cursor = "crosshair";
   readonly edits = true;
@@ -118,7 +118,7 @@ export class ShapeTool implements Tool {
     let dx = end.x - start.x;
     let dy = end.y - start.y;
 
-    if (this.id === "line" || this.id === "arrow") {
+    if (this.id === "line" || this.id === "dottedLine" || this.id === "arrow") {
       if (constrain) {
         // Snap to the nearest 45°.
         const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
@@ -128,18 +128,19 @@ export class ShapeTool implements Tool {
       }
       return {
         ...base,
-        type: this.id,
+        type: this.id === "arrow" ? "arrow" : "line",
         x: start.x,
         y: start.y,
         fill: null,
         points: [0, 0, dx, dy],
         arrowStart: false,
         arrowEnd: this.id === "arrow",
+        dashed: this.id === "dottedLine",
       };
     }
 
     if (constrain) {
-      // Square or circle.
+      // Equal width and height (square, circle, regular-looking polygon).
       const size = Math.max(Math.abs(dx), Math.abs(dy));
       dx = Math.sign(dx || 1) * size;
       dy = Math.sign(dy || 1) * size;

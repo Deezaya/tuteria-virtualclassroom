@@ -11,7 +11,7 @@ import {
 import type { Box } from "../engine/items";
 import { BOARD_COLORS } from "../engine/renderer";
 import type { ItemPatch } from "../model/BoardModel";
-import { isBoxItem, isPicture, type BoardItem, type BoxItem, type LineItem } from "../model/schema";
+import { isBoxItem, isPicture, isShape, type BoardItem, type BoxItem, type LineItem } from "../model/schema";
 import type { BoardPointer, Tool, ToolHost } from "./types";
 
 /** How often a change in progress is written, so others see it live. */
@@ -336,7 +336,7 @@ export class SelectTool implements Tool {
       const item = state.current;
       const patch: ItemPatch = { x: item.x, y: item.y, rotation: item.rotation };
       if (item.type === "line" || item.type === "arrow") patch.points = item.points;
-      if (item.type === "rect" || item.type === "ellipse" || isPicture(item)) {
+      if (isShape(item) || isPicture(item)) {
         patch.w = item.w;
         patch.h = item.h;
       }

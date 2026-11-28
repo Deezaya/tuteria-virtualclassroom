@@ -1,7 +1,9 @@
 # Whiteboard data layout (version 2)
 
-Status: Phase 5 adds tabs, Leading Mode (switched from the Host controls panel), PDF pages on their
-own tabs, and one shared websocket for both board documents. Phase 4 added the
+Status: Phase 5b adds triangle, right-angle triangle, hexagon and octagon shapes, dotted lines,
+duplicate and bring forward / send backward, and adds PDFs and images straight from the tab strip's
+"+" (no dialog). Phase 5 added tabs, Leading Mode (switched from the Host controls panel) and one
+shared websocket for both board documents. Phase 4 added the
 server-enforced locked layer (`{name}:locked`) and one undo history across both documents. Phase 3
 added every item type including `pdfPage` and `assets` stored in Cloudflare R2. All behind
 `VITE_BOARD_ENGINE=tuteria`. Code:
@@ -70,8 +72,8 @@ item (one moves it, one changes its colour) then merge instead of one overwritin
 
 - World units, origin top-left, y grows downward.
 - `x, y` is the item's top-left corner before rotation.
-- `rotation` is in radians, around the centre of the item's box. Only box items (`rect`, `ellipse`,
-  `text`, `image`) rotate. Strokes and lines keep `0`; a line is turned by moving its ends.
+- `rotation` is in radians, around the centre of the item's box. Only box items (shapes, `text`,
+  `image`, `pdfPage`) rotate. Strokes and lines keep `0`; a line is turned by moving its ends.
 - Points inside an item are relative to its `x, y`.
 - A text item's box size is not stored. It comes from laying out the text (`engine/textLayout.ts`):
   the width is `w` when set, otherwise the widest line. The line height is `1.25 × fontSize`.
@@ -100,7 +102,8 @@ item (one moves it, one changes its colour) then merge instead of one overwritin
 |---|---|
 | `stroke` | `tool: "pen" \| "highlighter"`, `points: Y.Array<number>` flat `[x, y, pressure, …]`, `done: boolean` |
 | `rect`, `ellipse` | `w`, `h` |
-| `line`, `arrow` | `points: number[]` `[x1, y1, x2, y2]`, `arrowStart: boolean`, `arrowEnd: boolean` |
+| `triangle`, `rightTriangle`, `hexagon`, `octagon` | `w`, `h` (Phase 5b) |
+| `line`, `arrow` | `points: number[]` `[x1, y1, x2, y2]`, `arrowStart: boolean`, `arrowEnd: boolean`, `dashed: boolean` (Phase 5b; missing means `false`) |
 | `text` | `text: Y.Text`, `fontSize`, `fontFamily`, `align: "left" \| "center" \| "right"`, `w: number \| null` (wrap width) |
 | `image` | `assetId`, `w`, `h` |
 | `pdfPage` | `assetId`, `w`, `h`, `pdfId` (shared by every page of one import), `pdfName`, `pageNumber` |
@@ -118,7 +121,11 @@ breaking.
 | `stroke`, highlighter | Constant width, `opacity` 0.45, blended with "multiply" so writing shows through. |
 | `rect` | Slightly rounded corners. `fill` null means outline only. |
 | `ellipse` | Fills its box. |
-| `line`, `arrow` | Straight line; arrow heads are open chevrons, about 3.5× `strokeWidth` long. |
+| `triangle` | Point at the top centre, base along the bottom of the box. |
+| `rightTriangle` | Right angle at the bottom left. |
+| `hexagon` | Points at the top and bottom centre, upright sides. |
+| `octagon` | Corners cut by about 29% of each side, so a square box gives a regular octagon. |
+| `line`, `arrow` | Straight line; arrow heads are open chevrons, about 3.5× `strokeWidth` long. `dashed` draws round dots spaced 2.2× `strokeWidth` apart (the "Dotted Line" tool). |
 | `text` | The Sora font, weight 500, in `stroke` colour. `strokeWidth` is unused (0). |
 | `image` | The asset, stretched to `w × h`. A grey placeholder until it loads. |
 | `pdfPage` | Like `image`, with a thin grey page edge. |
@@ -127,6 +134,9 @@ breaking.
 
 Pen `#1f2937`, width 4. Highlighter `#facc15`, width 20. Text 24. Shapes have no fill. The
 toolbar offers widths 2, 4, 8 and 14 (highlighter 12, 20, 32 and 48) and text sizes 16, 24, 36 and 56.
+The pen's and highlighter's own menus offer Thin / Normal / Thick: pen 2, 4, 8; highlighter 12, 20,
+32. The selection bar's text size buttons step through 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36,
+40, 48, 56, 64, 72, 96 and 128.
 
 ### Live editing
 
@@ -142,6 +152,19 @@ toolbar offers widths 2, 4, 8 and 14 (highlighter 12, 20, 32 and 48) and text si
 2. While drawing, it appends new points to `points` in batches, about every 32 ms. Yjs then sends
    only the new points. The current board re-sends the whole stroke every 100 ms.
 3. On pointer up, it sets `done: true`.
+
+### Order (bring forward, send backward)
+
+Bring forward swaps each selected item with the unselected item just above it, within its own
+layer and tab; send backward does the same downwards (`model/arrange.ts`). Only the moved items get
+new `z` keys; nothing else is rewritten. Locked-layer items can be reordered only by hosts, and they
+always stay under the main document.
+
+### Duplicating
+
+Duplicate (selection bar or Ctrl+D) copies the selected items 24 screen pixels down and right,
+with new ids, into the main document, unlocked. A copied picture brings its asset entry along. It is
+one undo step.
 
 ### Deleting
 
@@ -275,7 +298,7 @@ A board has one or more tabs (pages). The list is the locked layer's `tabs` map:
   written before tabs existed. The first change to the list writes `"main"` into the map.
 - Each item's `tab` says where it is. The engine shows only the current tab's items; new items go on
   the current tab. Items whose tab no longer exists are not shown.
-- Tutors and admins add (+), rename (double-click) and delete (x) tabs. The last tab can't be
+- Tutors and admins add ("+" → Blank whiteboard page), rename (double-click) and delete (x) tabs. The last tab can't be
   deleted. Everyone else can switch tabs, except while following in Leading Mode.
 - Each person's tab and camera are their own (not saved). The camera is remembered per tab.
 
@@ -300,18 +323,24 @@ switch tabs, and see "Following {name}". They can still draw, if they may edit.
 
 ## PDFs
 
-The **Add to board** dialog (upload button, or dropping a file on the board) takes an image or, for
-tutors and admins, a PDF up to 50 MB. For a PDF it shows every page as a thumbnail (drawn when it
-scrolls into view) to untick, then a placement:
+There is no dialog. The tab strip's **"+"** menu offers:
 
-| Choice | What happens |
-|---|---|
-| Below the board, locked (default) | Pages stacked under everything already on the board, 800 wide with a 24 gap, in the **locked layer**. |
-| Each page on its own tab | A new tab per page (named after the file and page number, after the current tab), the page at the top of it, in the **locked layer**. The tabs carry the PDF's `pdfId`. |
-| Where I'm looking, movable | Same stack, starting in the current view, in the main document. |
+| Item | Who sees it | What happens |
+|---|---|---|
+| Blank whiteboard page | Tutors and admins | Adds a tab and opens it. |
+| Upload PDF | Tutors and admins | Picks a PDF (up to 50 MB) and adds **every page** straight away, stacked under everything already on the current tab, 800 wide with a 24 gap, in the **locked layer**. |
+| Upload image | Anyone allowed to upload | Picks an image and puts it in the middle of the view. |
+
+Dropping a PDF on the board does the same as Upload PDF. Dropping or pasting an image adds it
+where it was dropped. A card at the bottom of the board shows "Adding page 3 of 12" with a progress
+bar and Cancel; problems show in the same card.
+
+The engine still supports "each page on its own tab" (each page on a new tab carrying the PDF's
+`pdfId`), and "where I'm looking, movable", but nothing in the interface uses them now.
 
 Pages are drawn and uploaded one at a time, so there is no page limit and memory stays low. The
 whole import is one undo step. Cancel stops after the current page; pages already added stay.
+Students can always draw over the pages, but can't move or erase them.
 
 Selecting a PDF page shows **Remove whole PDF**, which deletes every page with the same `pdfId` and
 the tabs made for it (with everything on them). On a tab made for a PDF, the x offers "Remove only

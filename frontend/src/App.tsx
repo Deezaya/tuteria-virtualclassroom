@@ -3318,7 +3318,9 @@ function RoomTestControls({
         <button className="classroom-topbar-icon" disabled title="Coming soon" type="button">
           <Plus aria-hidden="true" size={18} />
         </button>
-        <span className="classroom-connection-state">{stateLabel}</span>
+        {stateLabel !== "connected" && (
+          <span className="classroom-connection-state">{stateLabel}</span>
+        )}
         <div className="classroom-topbar-spacer" />
         <button className="classroom-record-pill" disabled title="Coming soon" type="button">
           <i /> REC

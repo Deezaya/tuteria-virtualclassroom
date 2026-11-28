@@ -21,7 +21,7 @@ import {
   type ToolbarEntry,
 } from "./toolbarConfig";
 
-type PanelId = "style" | "shapes" | "zoom" | "size";
+type PanelId = "style" | "shapes" | "zoom" | "size" | "pen" | "highlighter";
 
 type ToolbarProps = {
   snapshot: EngineSnapshot;
@@ -34,8 +34,6 @@ type ToolbarProps = {
   onStyle(patch: StylePatch): void;
   onUndo(): void;
   onRedo(): void;
-  /** Opens the "Add to board" dialog. */
-  onAdd(): void;
   onZoomIn(): void;
   onZoomOut(): void;
   onZoomReset(): void;
@@ -117,8 +115,8 @@ export function Toolbar(props: ToolbarProps) {
   const following = snapshot.following;
   const highlighter = snapshot.tool === "highlighter";
   const shapesEntry = TOOLBAR.flat().find((entry) => entry.kind === "shapes");
-  const activeShape =
-    shapesEntry?.kind === "shapes" ? shapesEntry.tools.find((tool) => tool.id === snapshot.tool) : undefined;
+  const shapeTools = shapesEntry?.kind === "shapes" ? shapesEntry.sections.flatMap((section) => section.tools) : [];
+  const activeShape = shapeTools.find((tool) => tool.id === snapshot.tool);
 
   function renderEntry(entry: ToolbarEntry, key: string): ReactNode {
     switch (entry.kind) {
@@ -141,14 +139,25 @@ export function Toolbar(props: ToolbarProps) {
       case "tool": {
         const Icon = entry.icon;
         const active = snapshot.tool === entry.id;
+        const panel: PanelId | null = entry.widths
+          ? entry.id === "highlighter"
+            ? "highlighter"
+            : "pen"
+          : null;
         return (
           <button
+            aria-expanded={panel ? open?.id === panel : undefined}
             aria-label={entry.label}
             aria-pressed={active}
             className={`tb-button${active ? " is-active" : ""}`}
             disabled={entry.edits ? !snapshot.editable : following}
             key={key}
-            onClick={() => props.onTool(entry.id)}
+            onClick={() => {
+              props.onTool(entry.id);
+              // Pen and highlighter: choosing the tool also opens Thin / Normal / Thick.
+              if (panel) toggle(panel);
+            }}
+            ref={panel ? anchorRef(panel) : undefined}
             title={`${entry.label} (${entry.shortcut})`}
             type="button"
           >
@@ -177,13 +186,8 @@ export function Toolbar(props: ToolbarProps) {
       }
       case "action": {
         const Icon = entry.icon;
-        const canAdd = snapshot.canUpload || snapshot.canAddPdf;
-        const disabled =
-          entry.id === "undo" ? !snapshot.canUndo : entry.id === "redo" ? !snapshot.canRedo : !canAdd;
-        const onClick =
-          entry.id === "undo" ? props.onUndo : entry.id === "redo" ? props.onRedo : props.onAdd;
-        // No upload permission at all: hide the button rather than show it disabled.
-        if (entry.id === "upload" && !canAdd && snapshot.editable) return null;
+        const disabled = entry.id === "undo" ? !snapshot.canUndo : !snapshot.canRedo;
+        const onClick = entry.id === "undo" ? props.onUndo : props.onRedo;
         return (
           <button
             aria-label={entry.label}
@@ -277,26 +281,63 @@ export function Toolbar(props: ToolbarProps) {
         </>
       );
     }
+    if (id === "pen" || id === "highlighter") {
+      const entry = TOOLBAR.flat().find((candidate) => candidate.kind === "tool" && candidate.id === id);
+      const widths = entry?.kind === "tool" ? entry.widths : undefined;
+      if (!widths) return null;
+      const largest = widths.choices[widths.choices.length - 1].width;
+      return (
+        <>
+          <p className="tb-panel-label">{widths.title}</p>
+          <div className="tb-menu">
+            {widths.choices.map(({ label, width }) => (
+              <button
+                aria-pressed={snapshot.strokeWidth === width}
+                className={`tb-menu-item${snapshot.strokeWidth === width ? " is-active" : ""}`}
+                key={label}
+                onClick={() => {
+                  props.onStyle({ strokeWidth: width });
+                  setOpen(null);
+                }}
+                type="button"
+              >
+                <span className="tb-width-preview" aria-hidden="true">
+                  <span style={{ height: Math.max(2, Math.round((width / largest) * 10)) }} />
+                </span>
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      );
+    }
     if (id === "shapes" && shapesEntry?.kind === "shapes") {
       return (
-        <div className="tb-menu">
-          {shapesEntry.tools.map(({ id: toolId, label, shortcut, icon: Icon }) => (
-            <button
-              aria-pressed={snapshot.tool === toolId}
-              className={`tb-menu-item${snapshot.tool === toolId ? " is-active" : ""}`}
-              key={toolId}
-              onClick={() => {
-                props.onTool(toolId);
-                setOpen(null);
-              }}
-              type="button"
-            >
-              <Icon aria-hidden="true" size={18} />
-              <span>{label}</span>
-              <kbd>{shortcut}</kbd>
-            </button>
+        <>
+          {shapesEntry.sections.map((section) => (
+            <div className="tb-menu-section" key={section.title}>
+              <p className="tb-panel-label">{section.title}</p>
+              <div className="tb-menu">
+                {section.tools.map(({ id: toolId, label, shortcut, icon: Icon }) => (
+                  <button
+                    aria-pressed={snapshot.tool === toolId}
+                    className={`tb-menu-item${snapshot.tool === toolId ? " is-active" : ""}`}
+                    key={toolId}
+                    onClick={() => {
+                      props.onTool(toolId);
+                      setOpen(null);
+                    }}
+                    type="button"
+                  >
+                    <Icon aria-hidden="true" size={18} />
+                    <span>{label}</span>
+                    {shortcut && <kbd>{shortcut}</kbd>}
+                  </button>
+                ))}
+              </div>
+            </div>
           ))}
-        </div>
+        </>
       );
     }
     if (id === "zoom") {
@@ -416,7 +457,17 @@ export function Toolbar(props: ToolbarProps) {
           onMouseDown={keepFocus}
           ref={panelRef}
           role="dialog"
-          aria-label={open.id === "style" ? "Colours" : open.id === "size" ? "Sizes" : open.id === "zoom" ? "Zoom" : "Shapes"}
+          aria-label={
+            open.id === "style"
+              ? "Colours"
+              : open.id === "size"
+                ? "Sizes"
+                : open.id === "zoom"
+                  ? "Zoom"
+                  : open.id === "shapes"
+                    ? "Shapes"
+                    : "Line width"
+          }
           style={{ left: open.left, top: open.top }}
         >
           {renderPanel(open.id)}
