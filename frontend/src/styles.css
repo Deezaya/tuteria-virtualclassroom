@@ -2302,32 +2302,9 @@ a {
   overflow: hidden;
 }
 
-.classroom-whiteboard-content,
-.classroom-whiteboard-content .excalidraw {
+.classroom-whiteboard-content {
   width: 100%;
   height: 100%;
-}
-
-.classroom-board-status {
-  position: absolute;
-  top: 12px;
-  right: 14px;
-  z-index: 3;
-  padding: 5px 9px;
-  border: 1px solid #dfe5ef;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #71819b;
-  font-size: 11px;
-  pointer-events: none;
-}
-
-.classroom-board-status.status-connected {
-  color: #16835d;
-}
-
-.classroom-board-status.status-offline {
-  color: #b52e35;
 }
 
 .classroom-whiteboard-loading {
@@ -2372,18 +2349,6 @@ a {
   cursor: pointer;
   font-size: 13px;
   font-weight: 700;
-}
-
-.classroom-whiteboard [aria-label*="Library" i],
-.classroom-whiteboard [title*="Library" i],
-.classroom-whiteboard [data-testid*="library" i],
-.classroom-whiteboard [aria-label*="Sign in" i],
-.classroom-whiteboard [title*="Sign in" i],
-.classroom-whiteboard [aria-label*="Collaborat" i],
-.classroom-whiteboard [title*="Collaborat" i],
-.classroom-whiteboard a[href*="plus.excalidraw.com"],
-.classroom-whiteboard a[href*="excalidraw.com/plus"] {
-  display: none !important;
 }
 
 .classroom-error,
@@ -3895,26 +3860,6 @@ a {
     }
   }
 
-  .classroom-leading-mode {
-    display: flex;
-    width: 100%;
-    min-height: 43px;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 9px;
-    padding: 0 2px;
-    border: 0;
-    background: transparent;
-    color: #8b97a9;
-    font-size: 11px;
-    text-align: left;
-  }
-
-  .classroom-leading-mode small {
-    color: #9aa5b5;
-    font-size: 9px;
-  }
-
   .classroom-leading-toggle {
     margin-top: 9px;
   }
@@ -5405,40 +5350,4 @@ a {
   box-shadow: var(--shadow-elevated);
 }
 
-.classroom-board-pdf-error {
-  position: absolute;
-  top: 46px;
-  right: 14px;
-  z-index: 3;
-  padding: 5px 9px;
-  border-radius: 8px;
-  background: #fde9e9;
-  color: #b52e35;
-  font-size: 11px;
-}
 
-.classroom-board-pdf-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.classroom-board-pdf-icon {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border: 1px solid #dfe5ef;
-  border-radius: 10px;
-  background: #fff;
-  color: #20385e;
-  cursor: pointer;
-}
-
-.classroom-board-pdf-icon:hover:not(:disabled) {
-  background: #f3f6fc;
-}
-
-.classroom-board-pdf-icon:disabled {
-  cursor: wait;
-  opacity: 0.7;
-}

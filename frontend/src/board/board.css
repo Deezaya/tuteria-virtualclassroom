@@ -1,6 +1,6 @@
 /*
- * Styles for the custom whiteboard (VITE_BOARD_ENGINE=tuteria).
- * Loaded only with that engine. Colours follow the reference design.
+ * Styles for the classroom whiteboard.
+ * Loaded with the board. Colours follow the reference design.
  */
 .tb-board {
   --tb-bar-bg: #2b3541;

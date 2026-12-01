@@ -58,7 +58,7 @@ export function useBoardPair(options: BoardPairOptions): BoardPair {
   const notifyDetach = (model: BoardModel) => detachListeners.current.forEach((listener) => listener(model));
 
   const mainConnection = useBoardConnection(
-    { classRole, displayName, roomId, sessionId, spyMode, presence: announce, shared: true },
+    { classRole, displayName, roomId, sessionId, spyMode, presence: announce },
     ({ getProvider }) => {
       let model: BoardModel | null = null;
       return {
@@ -94,7 +94,7 @@ export function useBoardPair(options: BoardPairOptions): BoardPair {
   );
 
   const lockedConnection = useBoardConnection(
-    { classRole, displayName, roomId, sessionId, spyMode, layer: "locked", presence: false, shared: true },
+    { classRole, displayName, roomId, sessionId, spyMode, layer: "locked", presence: false },
     ({ getProvider }) => {
       let model: BoardModel | null = null;
       return {

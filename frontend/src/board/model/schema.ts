@@ -15,7 +15,7 @@ export const ROOT_TABS = "tabs";
 export const DEFAULT_TAB_ID = "main";
 export const DEFAULT_TAB_NAME = "Page 1";
 export const MAX_TAB_NAME = 40;
-/** Version 1 (Excalidraw) roots. Read only to detect an old board. */
+/** Version 1 roots (the old Excalidraw whiteboard). Read only to detect an old board. */
 export const LEGACY_ROOT_ELEMENTS = "elements";
 
 /** Board text uses the app's font. */

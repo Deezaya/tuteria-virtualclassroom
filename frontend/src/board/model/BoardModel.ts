@@ -28,7 +28,8 @@ export const LOCAL_ORIGIN = { source: "local-board-edit" };
 
 /**
  * "pending": not synced yet. "ok": version 2 or empty.
- * "legacy": an Excalidraw board. "newer": made by a newer client.
+ * "legacy": a version 1 board from the old Excalidraw whiteboard, not yet
+ * archived; shown as unsupported. "newer": made by a newer client.
  */
 export type SchemaStatus = "pending" | "ok" | "legacy" | "newer";
 

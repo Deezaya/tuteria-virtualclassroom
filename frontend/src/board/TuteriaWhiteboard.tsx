@@ -18,7 +18,7 @@ function useLeading(model: BoardModel | null): Leading | null {
   return useSyncExternalStore(subscribe, () => model?.getLeading() ?? null);
 }
 
-/** The custom whiteboard. Loaded only when VITE_BOARD_ENGINE=tuteria. */
+/** The classroom whiteboard. */
 export default function TuteriaWhiteboard({
   canEdit,
   canUpload = false,

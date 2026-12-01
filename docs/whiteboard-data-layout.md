@@ -1,15 +1,16 @@
 # Whiteboard data layout (version 2)
 
-Status: Phase 5b adds triangle, right-angle triangle, hexagon and octagon shapes, dotted lines,
+Status: Phase 6 makes this the only whiteboard. The Excalidraw board, the `VITE_BOARD_ENGINE` flag
+and the `@excalidraw/excalidraw` package are gone; the last commit with them is tagged
+`excalidraw-final`. Phase 5b added triangle, right-angle triangle, hexagon and octagon shapes, dotted lines,
 duplicate and bring forward / send backward, and adds PDFs and images straight from the tab strip's
 "+" (no dialog). Phase 5 added tabs, Leading Mode (switched from the Host controls panel) and one
 shared websocket for both board documents. Phase 4 added the
 server-enforced locked layer (`{name}:locked`) and one undo history across both documents. Phase 3
-added every item type including `pdfPage` and `assets` stored in Cloudflare R2. All behind
-`VITE_BOARD_ENGINE=tuteria`. Code:
+added every item type including `pdfPage` and `assets` stored in Cloudflare R2. Code:
 `frontend/src/board/model/`, per item type `frontend/src/board/engine/items.ts`, storage
-`backend/src/services/storage.ts` and `backend/src/modules/boards/uploads.ts`. The Excalidraw board
-(version 1) stays the default until switch-over.
+`backend/src/services/storage.ts` and `backend/src/modules/boards/uploads.ts`. Going live:
+`docs/whiteboard-go-live.md`.
 
 ## Decisions this layout follows
 
@@ -20,12 +21,14 @@ added every item type including `pdfPage` and `assets` stored in Cloudflare R2. 
 | Images and PDF pages are stored in R2. The Yjs document holds only references. | Phase 3 |
 | Tabs and Leading Mode are a separate effort. | Phase 5 |
 | No per-student boards: they aren't in the PRD and Lessonspace doesn't have them. | Phase 5 cleanup |
+| This is the only whiteboard. Excalidraw and its engine flag are removed. | Phase 6 |
 
-## Engine flag
+## Going back to Excalidraw
 
-`VITE_BOARD_ENGINE` (frontend, build time) chooses the engine: `excalidraw` (default) or `tuteria`.
-See `frontend/src/board/engine.ts`. Every client of one deployment runs the same engine. Two
-engines must never edit the same database, because each one ignores the other's data.
+The tag `excalidraw-final` (commit `f5890dc`) is the last version with the Excalidraw board, where it
+is still the default. To look at it: `git checkout excalidraw-final`, then `git checkout
+whiteboard-rebuild` to come back. To work on it: `git switch -c excalidraw-restore excalidraw-final`.
+The two boards store data differently and can't read each other's boards.
 
 ## Documents
 
@@ -41,8 +44,8 @@ The server stores each document as opaque bytes in `boards.data`. Both documents
 same layout below. The browser asks for each with its own token: `POST /boards/{sessionId}/token`
 with `layer: "locked"` returns a token for the locked layer.
 
-Both documents of the board travel over **one websocket** (`sync/sharedSocket.ts`). Hocuspocus still checks each
-document's token on its own. The Excalidraw board keeps its own connection.
+Both documents of the board travel over **one websocket** (`sync/sharedSocket.ts`). Hocuspocus still
+checks each document's token on its own.
 
 ## Root types in each document
 
@@ -52,7 +55,7 @@ document's token on its own. The Excalidraw board keeps its own connection.
 | `items` | `Y.Map<Y.Map>` | One nested map per item, keyed by item id |
 | `assets` | `Y.Map<Y.Map>` | One entry per image, keyed by asset id |
 | `tabs` | `Y.Map<Y.Map>` | The board's tabs, keyed by tab id. **Locked layer only**, so only hosts can change it. See Tabs. |
-| `elements`, `files` | — | **Reserved for version 1 (Excalidraw). Version 2 never reads or writes them.** |
+| `elements`, `files` | — | **Version 1 (the old Excalidraw board). Version 2 never reads or writes them; it only checks `elements` to recognise an old board.** |
 
 Each item is a nested `Y.Map`, not a JSON string. Two people changing different fields of the same
 item (one moves it, one changes its colour) then merge instead of one overwriting the other.
@@ -238,7 +241,7 @@ to do.
 
 | Field | Value | Phase |
 |---|---|---|
-| `user` | `{ name, role, color }`, set by the shared connection hook. Observers send nothing. The new board ignores `user.color`, which is the Excalidraw board's fixed blue. | 1 |
+| `user` | `{ name, role }`, set by the connection hook. Observers send nothing. | 1 |
 | `color` | `#rrggbb`, this person's cursor colour. Picked from their participant id, so it stays the same when they reconnect. | 2 |
 | `cursor` | `{ x, y }` in world units, or `null`. Sent at most every 100 ms, only by people who can edit. | 1 |
 | `laser` | Flat `[x, y, …]` world points from the last 0.7 s, oldest first, or `null`. Sent at most every 50 ms while the laser is held down. When it becomes `null`, everyone's copy fades out over 0.6 s. Never saved. | 2 |
@@ -306,8 +309,7 @@ A board has one or more tabs (pages). The list is the locked layer's `tabs` map:
 
 Switched on and off by tutors and admins in the **Host controls** (crown) panel, not on the board.
 The panel and the board talk through `board/leadingControl.ts`, which has no board code, so the panel
-doesn't load the board. With the Excalidraw board the panel row stays disabled ("Coming soon"). In
-spy mode it is disabled too.
+doesn't load the board. It is disabled in spy mode, and until the board has connected.
 
 While it is on, students and observers on that board follow the tutor's
 view: their tab and camera are set so they see at least what the tutor sees. They can't pan, zoom or
@@ -387,15 +389,37 @@ In the Cloudflare dashboard:
 On Render: the backend service → **Environment** → add the variables above → save, which redeploys.
 For local work, add the same lines to `backend/.env`.
 
-## Archiving the version 1 boards (start of Phase 1)
+## Archiving and clearing old boards — NEEDS PM APPROVAL
 
-Do this once, before anyone uses `VITE_BOARD_ENGINE=tuteria` against a database. Stop the backend
-first, so Hocuspocus cannot save an open board back.
+> **Instructions only. Nobody has run these.** They change the production database. Get your PM's
+> written approval before each step marked **needs PM approval**, and do them in order.
 
-Export to a file, not to a new table. A table that Prisma doesn't know about makes
-`prisma migrate dev` report drift and offer to reset the database.
+**Why:** boards saved by the old Excalidraw board (version 1) can't be shown by this board; it shows
+"This board was made with the previous whiteboard and can't be shown here." Clearing the `boards`
+table gives every space an empty board. The decision at the start of Phase 1 was that existing
+boards are test data.
 
-```sh
-pg_dump "<database url>" --table=public.boards --data-only --file=boards-archive-<date>.sql
-psql "<database url>" -c 'DELETE FROM boards;'
-```
+**What it affects:** the whole `boards` table: old version 1 boards **and** any boards already made
+with the new board (including test boards made locally against production, and their `:locked`
+layers). All of them go into the archive file first. Files in R2 are not touched.
+
+**Before you start:**
+
+- Use the **direct** connection string (Supabase → Project Settings → Database → Connection string,
+  "Direct connection" or "Session pooler", port 5432), not the transaction pooler (port 6543).
+  It is the value of `DIRECT_URL`.
+- Install the PostgreSQL client tools (`pg_dump`, `psql`) with the **same major version** as the
+  Supabase database (Supabase → Project Settings → Infrastructure shows it).
+
+| # | Step | Approval |
+|---|---|---|
+| 1 | Agree a time when no class is running, and tell the tutors. | **needs PM approval** |
+| 2 | Stop everything that can save a board: on Render, open the backend service → **Settings → Suspend Web Service**. Also stop any local backend (Ctrl+C in its terminal); your local `.env` points to production too. Until step 7 the classroom is down. | **needs PM approval** (downtime) |
+| 3 | Count the boards, to check the archive later: `psql "<DIRECT_URL>" -c "SELECT count(*) FROM boards;"` | read only |
+| 4 | Archive to a file (not a new table: a table Prisma doesn't know about makes `prisma migrate dev` offer to reset the database): `pg_dump "<DIRECT_URL>" --table=public.boards --data-only --file=boards-archive-YYYY-MM-DD.sql` | **needs PM approval** (the file holds class content: agree where it is kept; never commit it to git) |
+| 5 | Check the archive: the file is not empty, and `findstr /c:"COPY public.boards" boards-archive-YYYY-MM-DD.sql` (Windows) finds one line. Optionally also take a Supabase backup (Database → Backups) if your plan has them. | read only |
+| 6 | Clear the table: `psql "<DIRECT_URL>" -c "DELETE FROM boards;"` | **needs PM approval** (cannot be undone except from the archive) |
+| 7 | Start the backend again: Render → backend service → **Resume Web Service**. Open a class and check the board is empty and works. | after step 6 |
+
+**Putting the old boards back** (only into an empty table, or the unique board names clash):
+`psql "<DIRECT_URL>" -f boards-archive-YYYY-MM-DD.sql`. Stop the backend first, as in step 2.

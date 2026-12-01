@@ -62,8 +62,6 @@ type BoardConnectionOptions = {
   layer?: "main" | "locked";
   /** Whether to announce this person in awareness (default true). */
   presence?: boolean;
-  /** Send this document over the page's one shared board websocket (default false). */
-  shared?: boolean;
 };
 
 export function useBoardConnection(
@@ -75,7 +73,6 @@ export function useBoardConnection(
     spyMode,
     layer = "main",
     presence = true,
-    shared = false,
   }: BoardConnectionOptions,
   createBinding: (context: BoardBindingContext) => BoardBinding,
 ) {
@@ -116,8 +113,7 @@ export function useBoardConnection(
         provider.off("awarenessChange", onAwarenessChange);
       }
       if (onPageHide) window.removeEventListener("pagehide", onPageHide);
-      // A shared socket stays open for the page's other board documents.
-      if (!socketAcquired) provider?.configuration.websocketProvider.disconnect();
+      // The shared socket stays open for the page's other board documents.
       provider?.destroy();
       if (socketAcquired) {
         socketAcquired = false;
@@ -148,31 +144,19 @@ export function useBoardConnection(
           }
           return refreshed.token;
         };
-        if (shared) {
-          const websocketProvider = acquireBoardSocket(boardWsUrl);
-          socketAcquired = true;
-          provider = new HocuspocusProvider({
-            websocketProvider,
-            name: credentials.documentName,
-            document: doc,
-            token,
-          });
-          provider.attach();
-        } else {
-          provider = new HocuspocusProvider({
-            url: boardWsUrl,
-            name: credentials.documentName,
-            document: doc,
-            token,
-          });
-        }
+        // Every board document shares the page's one websocket.
+        const websocketProvider = acquireBoardSocket(boardWsUrl);
+        socketAcquired = true;
+        provider = new HocuspocusProvider({
+          websocketProvider,
+          name: credentials.documentName,
+          document: doc,
+          token,
+        });
+        provider.attach();
         providerRef.current = provider;
         if (presence && classRole !== "observer") {
-          provider.awareness?.setLocalStateField("user", {
-            name: displayName,
-            role: classRole,
-            color: { background: "#d7e8ff", stroke: "#0759c7" },
-          });
+          provider.awareness?.setLocalStateField("user", { name: displayName, role: classRole });
         }
         onAwarenessChange = () => binding.onAwarenessChange();
         provider.on("awarenessChange", onAwarenessChange);
@@ -201,7 +185,7 @@ export function useBoardConnection(
         onPageHide = dispose;
         window.addEventListener("pagehide", onPageHide);
         // A shared socket may already be open, so no status event comes.
-        if (shared && provider.configuration.websocketProvider.status === "connected") {
+        if (provider.configuration.websocketProvider.status === "connected") {
           setConnection("Connected");
         }
         setLoading(false);
@@ -219,7 +203,7 @@ export function useBoardConnection(
       active = false;
       dispose();
     };
-  }, [attempt, classRole, displayName, layer, presence, roomId, sessionId, shared, spyMode]);
+  }, [attempt, classRole, displayName, layer, presence, roomId, sessionId, spyMode]);
 
   return {
     connection,
