@@ -1,4 +1,17 @@
-import { Ban, Eye, Maximize, Navigation, Search, SlidersHorizontal, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Ban,
+  Eye,
+  FilePlus2,
+  ImagePlus,
+  Maximize,
+  Navigation,
+  Search,
+  SlidersHorizontal,
+  SquarePlus,
+  Upload,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -20,8 +33,10 @@ import {
   TOOLBAR,
   type ToolbarEntry,
 } from "./toolbarConfig";
+import type { AddOptions } from "./TabBar";
+import { IMAGE_TYPES } from "./useBoardImport";
 
-type PanelId = "style" | "shapes" | "zoom" | "size" | "pen" | "highlighter";
+type PanelId = "style" | "shapes" | "zoom" | "size" | "pen" | "highlighter" | "upload";
 
 type ToolbarProps = {
   snapshot: EngineSnapshot;
@@ -38,6 +53,11 @@ type ToolbarProps = {
   onZoomOut(): void;
   onZoomReset(): void;
   onZoomFit(): void;
+  /** What the Add page and Upload buttons offer this person. */
+  addOptions: AddOptions;
+  onAddPage(): void;
+  onAddPdf(file: File): void;
+  onAddImage(file: File): void;
   /** Leading Mode is following someone: shown as a label. */
   followingName?: string | null;
 };
@@ -60,6 +80,8 @@ export function Toolbar(props: ToolbarProps) {
   const [open, setOpen] = useState<{ id: PanelId; left: number; top: number } | null>(null);
   const anchors = useRef(new Map<PanelId, HTMLButtonElement>());
   const panelRef = useRef<HTMLDivElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -219,6 +241,44 @@ export function Toolbar(props: ToolbarProps) {
             <span>{Math.round(snapshot.zoom * 100)}%</span>
           </button>
         );
+      case "upload": {
+        const { pdf, image } = props.addOptions;
+        if (!pdf && !image) return null;
+        return (
+          <button
+            aria-expanded={open?.id === "upload"}
+            aria-label="Upload"
+            className={`tb-button${open?.id === "upload" ? " is-active" : ""}`}
+            disabled={!snapshot.editable}
+            key={key}
+            onClick={() => {
+              if (pdf && image) toggle("upload");
+              else if (pdf) pdfInputRef.current?.click();
+              else imageInputRef.current?.click();
+            }}
+            ref={anchorRef("upload")}
+            title={pdf ? "Upload a PDF or an image" : "Upload an image"}
+            type="button"
+          >
+            <Upload aria-hidden="true" size={19} />
+          </button>
+        );
+      }
+      case "addPage":
+        if (!props.addOptions.page) return null;
+        return (
+          <button
+            aria-label="Add page"
+            className="tb-button"
+            disabled={!snapshot.editable}
+            key={key}
+            onClick={props.onAddPage}
+            title="Add a blank page"
+            type="button"
+          >
+            <SquarePlus aria-hidden="true" size={19} />
+          </button>
+        );
       case "size":
         return (
           <button
@@ -340,6 +400,38 @@ export function Toolbar(props: ToolbarProps) {
         </>
       );
     }
+    if (id === "upload") {
+      return (
+        <div className="tb-menu">
+          {props.addOptions.pdf && (
+            <button
+              className="tb-menu-item"
+              onClick={() => {
+                setOpen(null);
+                pdfInputRef.current?.click();
+              }}
+              type="button"
+            >
+              <FilePlus2 aria-hidden="true" size={18} />
+              <span>Upload PDF</span>
+            </button>
+          )}
+          {props.addOptions.image && (
+            <button
+              className="tb-menu-item"
+              onClick={() => {
+                setOpen(null);
+                imageInputRef.current?.click();
+              }}
+              type="button"
+            >
+              <ImagePlus aria-hidden="true" size={18} />
+              <span>Upload image</span>
+            </button>
+          )}
+        </div>
+      );
+    }
     if (id === "zoom") {
       return (
         <div className="tb-menu">
@@ -451,6 +543,30 @@ export function Toolbar(props: ToolbarProps) {
           </span>
         )}
       </div>
+      <input
+        accept="application/pdf"
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) props.onAddPdf(file);
+        }}
+        ref={pdfInputRef}
+        tabIndex={-1}
+        type="file"
+      />
+      <input
+        accept={IMAGE_TYPES.join(",")}
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) props.onAddImage(file);
+        }}
+        ref={imageInputRef}
+        tabIndex={-1}
+        type="file"
+      />
       {open && (
         <div
           className={`tb-panel tb-panel-${open.id}`}

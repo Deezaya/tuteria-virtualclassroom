@@ -86,8 +86,8 @@ export function TabBar(props: TabBarProps) {
 
   const canAdd = addOptions.page || addOptions.pdf || addOptions.image;
   const canDeleteTab = (tab: BoardTab) => canManage && (tabs.length > 1 || tab.pdfId !== null);
-  // One tab and nothing to add: no bar.
-  if (tabs.length <= 1 && !canManage && !canAdd) return null;
+  // One page: no bar. Adding a page and uploading are in the toolbar.
+  if (tabs.length <= 1) return null;
   const pdf = menu?.kind === "pdf" && menu.tab.pdfId ? props.describePdf(menu.tab.pdfId) : null;
 
   return (

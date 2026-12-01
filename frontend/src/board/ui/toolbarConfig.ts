@@ -54,7 +54,15 @@ type ActionEntry = {
  * One toolbar item. "style" is the colour ring, "zoom" the zoom % button,
  * "size" the line width and text size panel.
  */
-export type ToolbarEntry = ToolEntry | MenuEntry | ActionEntry | { kind: "style" } | { kind: "zoom" } | { kind: "size" };
+export type ToolbarEntry =
+  | ToolEntry
+  | MenuEntry
+  | ActionEntry
+  | { kind: "style" }
+  | { kind: "zoom" }
+  | { kind: "size" }
+  | { kind: "upload" }
+  | { kind: "addPage" };
 
 /** The pen's dropdown. The same widths are in the sliders panel. */
 export const PEN_WIDTHS: WidthChoice[] = [
@@ -130,6 +138,8 @@ export const TOOLBAR: ToolbarEntry[][] = [
     },
     { kind: "tool", id: "text", label: "Text", shortcut: "T", icon: Type, edits: true },
     { kind: "tool", id: "laser", label: "Laser pointer", shortcut: "K", icon: CircleDot, edits: true },
+    { kind: "upload" },
+    { kind: "addPage" },
   ],
   [
     { kind: "action", id: "undo", label: "Undo", shortcut: "Ctrl+Z", icon: Undo2 },

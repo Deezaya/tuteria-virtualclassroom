@@ -304,8 +304,12 @@ export function BoardSurface({
     <div className="classroom-whiteboard-content tb-board" ref={rootRef}>
       <Toolbar
         canEdit={canEdit}
+        addOptions={{ page: snapshot.canManageTabs, pdf: snapshot.canAddPdf, image: snapshot.canUpload }}
         connection={pair.connection}
         followingName={follow === "following" ? leading?.name : null}
+        onAddImage={(file) => void importer.addImage(file)}
+        onAddPage={() => engine?.addTab()}
+        onAddPdf={(file) => void importer.addPdf(file)}
         onRedo={() => engine?.redo()}
         onStyle={(patch) => engine?.setStyle(patch)}
         onTool={(id) => engine?.setTool(id)}
