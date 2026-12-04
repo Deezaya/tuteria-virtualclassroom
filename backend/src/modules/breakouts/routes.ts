@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { prisma } from "../../db.js";
 import { config } from "../../config.js";
-import { getOptionalUser, getParticipantCookieId } from "../join/service.js";
+import { getOptionalUser, getParticipantId } from "../join/service.js";
 import { readPermissions } from "../sessions/permissions.js";
 import { createParticipantToken } from "../livekit/service.js";
 import { publishBreakoutEvent } from "./events.js";
@@ -60,7 +60,7 @@ const security: Array<Record<string, string[]>> = [
 type RequestIdentity = { participantId: string | null; userId: string | null };
 
 async function getRequestIdentity(request: FastifyRequest): Promise<RequestIdentity | null> {
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   if (participantId) return { participantId, userId: null };
   if (!request.cookies.token) return null;
   try {
@@ -153,7 +153,7 @@ function sendLoadError(
 async function rateLimitKey(request: FastifyRequest): Promise<string> {
   const user = await getOptionalUser(request);
   if (user) return `user:${user.id}`;
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   return participantId ? `participant:${participantId}` : `ip:${request.ip}`;
 }
 

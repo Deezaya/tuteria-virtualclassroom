@@ -25,7 +25,15 @@ import {
   emitJoinStatus,
   subscribeToSessionEvents,
 } from "../join/events.js";
-import { getOptionalUser, getParticipantCookieId } from "../join/service.js";
+import {
+  getOptionalUser,
+  getParticipantId,
+  getGuestTokenPayload,
+} from "../join/service.js";
+import {
+  consumeEventStreamTicket,
+  createEventStreamTicket,
+} from "../join/streamTickets.js";
 
 const sessionParamsSchema = z.object({ sessionId: z.string().uuid() });
 const participantParamsSchema = z.object({ id: z.string().uuid() });
@@ -99,6 +107,83 @@ async function requireSessionHost(
 }
 
 export const sessionRoutes: FastifyPluginAsync = async (app) => {
+  app.post(
+    "/sessions/:sessionId/events/ticket",
+    {
+      schema: {
+        tags: ["Sessions"],
+        summary: "Create a single-use ticket for the session event stream",
+        security: [
+          { participantCookieAuth: [] },
+          { guestBearerAuth: [] },
+          { cookieAuth: [] },
+        ],
+        params: {
+          type: "object",
+          required: ["sessionId"],
+          properties: { sessionId: { type: "string", format: "uuid" } },
+        },
+        response: {
+          200: {
+            type: "object",
+            properties: {
+              ticket: { type: "string" },
+              expiresIn: { type: "integer" },
+            },
+            required: ["ticket", "expiresIn"],
+          },
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const params = sessionParamsSchema.safeParse(request.params);
+      if (!params.success) return invalidParams(reply);
+
+      const tokenPayload = getGuestTokenPayload(request);
+      const participantId = getParticipantId(request);
+      if (tokenPayload && tokenPayload.guestSessionId !== params.data.sessionId) {
+        return reply.code(403).send({ message: "Access not available" });
+      }
+
+      const user = participantId ? null : await getOptionalUser(request);
+      if (!participantId && !user) {
+        return reply.code(401).send({ message: "Authentication required" });
+      }
+
+      const participant = participantId
+        ? await prisma.participant.findFirst({
+            where: {
+              id: participantId,
+              sessionId: params.data.sessionId,
+              status: "admitted",
+            },
+            select: { id: true },
+          })
+        : await prisma.participant.findFirst({
+            where: {
+              sessionId: params.data.sessionId,
+              userId: user!.id,
+              status: "admitted",
+            },
+            orderBy: { joinedAt: "desc" },
+            select: { id: true },
+          });
+      if (!participant) {
+        return reply.code(403).send({ message: "Only admitted participants can subscribe" });
+      }
+
+      const ticket = await createEventStreamTicket(
+        participant.id,
+        params.data.sessionId,
+        "session",
+      );
+      return { ticket, expiresIn: 60 };
+    },
+  );
+
   app.get(
     "/sessions/:sessionId/events",
     {
@@ -106,17 +191,26 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
         tags: ["Sessions"],
         summary: "Subscribe to session events",
         description:
-          "Streams session-wide events to any participant, regardless of role or participant status.",
-        security: [{ participantCookieAuth: [] }, { cookieAuth: [] }],
+          "Streams session-wide events to admitted participants only.",
+        security: [
+          { participantCookieAuth: [] },
+          { guestBearerAuth: [] },
+          { cookieAuth: [] },
+        ],
         params: {
           type: "object",
           required: ["sessionId"],
           properties: { sessionId: { type: "string", format: "uuid" } },
         },
+        querystring: {
+          type: "object",
+          properties: { ticket: { type: "string", minLength: 1, maxLength: 128 } },
+        },
         response: {
           200: { type: "string" },
           400: errorResponse,
           401: errorResponse,
+          403: errorResponse,
           404: errorResponse,
           500: errorResponse,
         },
@@ -126,7 +220,32 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
       const params = sessionParamsSchema.safeParse(request.params);
       if (!params.success) return invalidParams(reply);
 
-      const participantId = getParticipantCookieId(request);
+      const parsedQuery = z.object({ ticket: z.string().min(1).max(128).optional() })
+        .safeParse(request.query);
+      if (!parsedQuery.success) {
+        return reply.code(400).send({ message: "Invalid stream ticket" });
+      }
+
+      const ticketData = parsedQuery.data.ticket
+        ? await consumeEventStreamTicket(
+            parsedQuery.data.ticket,
+            params.data.sessionId,
+            "session",
+          )
+        : null;
+      if (parsedQuery.data.ticket && !ticketData) {
+        return reply.code(401).send({ message: "Invalid or expired stream ticket" });
+      }
+
+      const tokenPayload = getGuestTokenPayload(request);
+      if (
+        tokenPayload &&
+        tokenPayload.guestSessionId !== params.data.sessionId
+      ) {
+        return reply.code(403).send({ message: "Access not available" });
+      }
+
+      const participantId = ticketData?.participantId ?? getParticipantId(request);
       const user = participantId ? null : await getOptionalUser(request);
       if (!participantId && !user) {
         return reply.code(401).send({ message: "Authentication required" });
@@ -171,6 +290,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
       }
       let participant: {
         id: string;
+        status: string;
         session: { endedAt: Date | null };
       } | null;
       try {
@@ -178,6 +298,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
           where: participantWhere,
           select: {
             id: true,
+            status: true,
             session: { select: { endedAt: true } },
           },
         });
@@ -188,6 +309,10 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
       if (!participant) {
         cleanup();
         return reply.code(404).send({ message: "Participant not found in session" });
+      }
+      if (participant.status !== "admitted") {
+        cleanup();
+        return reply.code(403).send({ message: "Only admitted participants can read session events" });
       }
 
       reply.hijack();
@@ -555,7 +680,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
           keyGenerator: async (request) => {
             const user = await getOptionalUser(request);
             if (user) return `user:${user.id}`;
-            const participantId = getParticipantCookieId(request);
+            const participantId = getParticipantId(request);
             return participantId ? `participant:${participantId}` : `ip:${request.ip}`;
           },
         },

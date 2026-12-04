@@ -96,6 +96,8 @@ import {
   getJoinStatus,
   getJoinEventsUrl,
   getSessionEventsUrl,
+  getJoinEventsTicket,
+  getSessionEventsTicket,
   getSessionAttendance,
   getSessions,
   getSpaces,
@@ -131,6 +133,8 @@ import {
   type SessionTimer,
   type SessionTimerSnapshot,
 } from "./api/client";
+import { clearGuestToken } from "./api/guestToken";
+import { connectTicketedEventSource } from "./api/ticketedEventSource";
 import { useAuth } from "./auth/AuthProvider";
 import { leadingControl } from "./board/leadingControl";
 
@@ -1416,9 +1420,6 @@ function useSessionEnded(
 
   useEffect(() => {
     if (!sessionId) return;
-    const events = new EventSource(getSessionEventsUrl(sessionId), {
-      withCredentials: true,
-    });
     const handleEnded = () => {
       if (onEndedRef.current) {
         onEndedRef.current();
@@ -1426,11 +1427,11 @@ function useSessionEnded(
         navigate("/ended", { replace: true, state: { joinPath } });
       }
     };
-    events.addEventListener("session-ended", handleEnded);
-    return () => {
-      events.removeEventListener("session-ended", handleEnded);
-      events.close();
-    };
+    return connectTicketedEventSource(
+      () => getSessionEventsTicket(sessionId),
+      (ticket) => getSessionEventsUrl(sessionId, ticket),
+      (events) => events.addEventListener("session-ended", handleEnded),
+    );
   }, [joinPath, navigate, sessionId]);
 }
 
@@ -1486,6 +1487,7 @@ function RoomTestPage() {
           setError("You need to join a class first.");
         } else if (cause instanceof ApiError && cause.status === 403) {
           if (statusResult.status === "fulfilled" && statusResult.value.status === "removed") {
+            clearGuestToken();
             setRemoved(true);
           } else if (statusResult.status === "fulfilled" && statusResult.value.status === "waiting") {
             setError("Waiting to be admitted.");
@@ -1503,6 +1505,12 @@ function RoomTestPage() {
 
       if (statusResult.status === "rejected") {
         setError("We couldn’t find your class session. Rejoin using the class invite link.");
+        setLoading(false);
+        return;
+      }
+      if (statusResult.value.status === "removed") {
+        clearGuestToken();
+        setRemoved(true);
         setLoading(false);
         return;
       }
@@ -1574,6 +1582,7 @@ function RoomTestPage() {
           if (reason === DisconnectReason.ROOM_DELETED) {
             navigate("/ended", { replace: true, state: { joinPath } });
           } else if (String(reason).toLowerCase() === "participant_removed") {
+            clearGuestToken();
             setRemoved(true);
           } else if (
             !intentionalDisconnectRef.current &&
@@ -1933,7 +1942,6 @@ function RoomTestControls({
 
   useEffect(() => {
     let active = true;
-    const events = new EventSource(getSessionEventsUrl(sessionId), { withCredentials: true });
     const handleTimerChanged = (event: Event) => {
       try {
         const parsed: unknown = JSON.parse((event as MessageEvent<string>).data);
@@ -1954,7 +1962,11 @@ function RoomTestControls({
         onError("A live timer update could not be read.");
       }
     };
-    events.addEventListener("timer-changed", handleTimerChanged);
+    const closeEvents = connectTicketedEventSource(
+      () => getSessionEventsTicket(sessionId),
+      (ticket) => getSessionEventsUrl(sessionId, ticket),
+      (events) => events.addEventListener("timer-changed", handleTimerChanged),
+    );
     getSessionTimer(sessionId)
       .then((snapshot) => {
         if (active) applyTimerSnapshot(snapshot.timer, snapshot.serverNow);
@@ -1964,8 +1976,7 @@ function RoomTestControls({
       });
     return () => {
       active = false;
-      events.removeEventListener("timer-changed", handleTimerChanged);
-      events.close();
+      closeEvents();
     };
   }, [applyTimerSnapshot, onError, sessionId]);
 
@@ -4904,7 +4915,7 @@ function JoinPage() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [signedInName, setSignedInName] = useState("");
 
-  useSessionEnded(sessionId, joinPath);
+  useSessionEnded(null, joinPath);
 
   useEffect(() => {
     let active = true;
@@ -4987,6 +4998,7 @@ function JoinPage() {
           return;
         }
         if (existing.spaceId === resolvedSpace.id && existing.status === "removed") {
+          clearGuestToken();
           setSessionId(existing.sessionId);
           setStep("removed");
           return;
@@ -5018,10 +5030,10 @@ function JoinPage() {
       } else if (status === "denied") {
         setStep("denied");
       } else if (status === "removed") {
+        clearGuestToken();
         setStep("removed");
       }
     };
-    const events = new EventSource(getJoinEventsUrl(), { withCredentials: true });
     const onStatus = (event: Event) => {
       if (!active) return;
       try {
@@ -5038,7 +5050,11 @@ function JoinPage() {
         return;
       }
     };
-    events.addEventListener("status", onStatus);
+    const closeEvents = connectTicketedEventSource(
+      getJoinEventsTicket,
+      getJoinEventsUrl,
+      (events) => events.addEventListener("status", onStatus),
+    );
     const timer = window.setInterval(() => {
       void getJoinStatus()
         .then((result) => {
@@ -5055,8 +5071,7 @@ function JoinPage() {
     }, 10_000);
     return () => {
       active = false;
-      events.removeEventListener("status", onStatus);
-      events.close();
+      closeEvents();
       window.clearInterval(timer);
     };
   }, [joinPath, navigate, sessionId, spaceName, step]);
@@ -5076,6 +5091,7 @@ function JoinPage() {
       }
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 403 && cause.message.includes("removed")) {
+        clearGuestToken();
         setStep("removed");
       } else {
         setError(joinFailureMessage(cause, "We couldn’t join this class. Check your connection and try again."));
@@ -5099,6 +5115,7 @@ function JoinPage() {
       }
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 403 && cause.message.includes("removed")) {
+        clearGuestToken();
         setStep("removed");
       } else {
         setError(joinFailureMessage(cause, "We couldn’t join this class. Check your connection and try again."));

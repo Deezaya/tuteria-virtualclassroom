@@ -3,7 +3,7 @@ import { DataPacket_Kind, RoomServiceClient } from "livekit-server-sdk";
 import { z } from "zod";
 import { config } from "../../config.js";
 import { prisma } from "../../db.js";
-import { getOptionalUser, getParticipantCookieId } from "../join/service.js";
+import { getOptionalUser, getParticipantId } from "../join/service.js";
 import { emitSessionEvent, type SessionTimer } from "../join/events.js";
 import { readPermissions } from "../sessions/permissions.js";
 
@@ -107,7 +107,7 @@ async function loadSessionContext(
   request: FastifyRequest,
   sessionId: string,
 ): Promise<FeatureResult> {
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   const user = participantId ? null : await getOptionalUser(request);
   if (!participantId && !user) return { kind: "unauthenticated" };
 
@@ -160,7 +160,7 @@ function isHost(participant: SessionFeatureParticipant): boolean {
 }
 
 function requestRateLimitKey(request: FastifyRequest): Promise<string> | string {
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   if (participantId) return `participant:${participantId}`;
   return getOptionalUser(request).then((user) =>
     user ? `user:${user.id}` : "unauthenticated",

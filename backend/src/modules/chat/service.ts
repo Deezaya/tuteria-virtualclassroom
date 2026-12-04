@@ -1,12 +1,12 @@
 import type { FastifyRequest } from "fastify";
 import { prisma } from "../../db.js";
-import { getParticipantCookieId } from "../join/service.js";
+import { getParticipantId } from "../join/service.js";
 
 export async function findChatParticipant(
   request: FastifyRequest,
   sessionId: string,
 ) {
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   if (participantId) {
     return prisma.participant.findFirst({
       where: { id: participantId, sessionId },

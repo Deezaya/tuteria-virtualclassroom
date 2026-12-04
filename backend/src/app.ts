@@ -45,6 +45,7 @@ export function buildApp() {
     origin: config.FRONTEND_ORIGIN,
     credentials: true,
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   });
   app.register(rateLimit, {
     global: false,
@@ -73,6 +74,12 @@ export function buildApp() {
             in: "cookie",
             name: "participant",
             description: "Set when joining as a guest or observer.",
+          },
+          guestBearerAuth: {
+            type: "http",
+            scheme: "bearer",
+            bearerFormat: "JWT",
+            description: "Short-lived guest access token returned by POST /join.",
           },
         },
       },

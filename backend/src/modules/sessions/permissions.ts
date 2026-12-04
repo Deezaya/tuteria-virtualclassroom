@@ -12,7 +12,7 @@ import {
   updateBoardParticipantEditing,
 } from "../boards/service.js";
 import { emitJoinStatus } from "../join/events.js";
-import { getParticipantCookieId } from "../join/service.js";
+import { getParticipantId } from "../join/service.js";
 
 export const permissionKeys = [
   "editing",
@@ -80,7 +80,7 @@ export async function findSessionHost(
   request: FastifyRequest,
   sessionId: string,
 ) {
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   if (participantId) {
     return prisma.participant.findFirst({
       where: {
