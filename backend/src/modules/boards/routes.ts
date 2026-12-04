@@ -3,11 +3,14 @@ import { z } from "zod";
 import { prisma } from "../../db.js";
 import { getOptionalUser, getParticipantCookieId } from "../join/service.js";
 import { readPermissions } from "../sessions/permissions.js";
+import { LOCKED_LAYER_SUFFIX } from "./service.js";
 
 const paramsSchema = z.object({ sessionId: z.string().uuid() });
 const bodySchema = z.object({
   roomId: z.string().uuid().optional(),
   spy: z.boolean().optional(),
+  /** "locked": the board's locked layer, writable only by hosts. */
+  layer: z.enum(["main", "locked"]).optional(),
 }).optional();
 
 const errorResponse = {
@@ -16,7 +19,7 @@ const errorResponse = {
   required: ["message"],
 };
 
-async function findCurrentParticipant(request: FastifyRequest, sessionId: string) {
+export async function findCurrentParticipant(request: FastifyRequest, sessionId: string) {
   const participantId = getParticipantCookieId(request);
   if (participantId) {
     return prisma.participant.findUnique({
@@ -73,6 +76,7 @@ export const boardRoutes: FastifyPluginAsync = async (app) => {
           properties: {
             roomId: { type: "string", format: "uuid" },
             spy: { type: "boolean" },
+            layer: { type: "string", enum: ["main", "locked"] },
           },
         },
         response: {
@@ -82,8 +86,9 @@ export const boardRoutes: FastifyPluginAsync = async (app) => {
               token: { type: "string" },
               documentName: { type: "string" },
               expiresIn: { type: "integer" },
+              participantId: { type: "string", format: "uuid" },
             },
-            required: ["token", "documentName", "expiresIn"],
+            required: ["token", "documentName", "expiresIn", "participantId"],
           },
           400: errorResponse,
           401: errorResponse,
@@ -141,24 +146,34 @@ export const boardRoutes: FastifyPluginAsync = async (app) => {
         });
         if (!room) return reply.code(404).send({ message: "Breakout room not found" });
       }
-      const documentName = roomId
+      const boardName = roomId
         ? `${parsedParams.data.sessionId}:${roomId}`
         : `space:${participant.session.spaceId}:main`;
+      const lockedLayer = parsedBody.data?.layer === "locked";
+      const documentName = lockedLayer ? `${boardName}${LOCKED_LAYER_SUFFIX}` : boardName;
+      const host = participant.classRole === "admin" || participant.classRole === "tutor";
       const token = await reply.jwtSign(
         {
           sub: participant.id,
           classRole: participant.classRole,
+          // Hosts can always draw on their own board; only hosts can write
+          // the locked layer. Spy views and observers are always read-only.
           editing:
             !spy &&
             participant.classRole !== "observer" &&
-            readPermissions(participant.permissions).editing,
+            (host || (!lockedLayer && readPermissions(participant.permissions).editing)),
           spy,
           documentName,
         },
         { expiresIn: "10m" },
       );
 
-      return reply.send({ token, documentName, expiresIn: 600 });
+      return reply.send({
+        token,
+        documentName,
+        expiresIn: 600,
+        participantId: participant.id,
+      });
     },
   );
 };

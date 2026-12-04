@@ -11,7 +11,26 @@ type BoardContext = {
   classRole: string;
   documentName: string;
   editing: boolean;
+  /** Admins and tutors: always allowed to edit their own board. */
+  host: boolean;
+  /** Spy-mode view of another room's board: always read-only. */
+  spy: boolean;
+  /** The board's locked layer: only hosts may write. */
+  lockedLayer: boolean;
 };
+
+type ConnectionEntry = {
+  connection: Connection<BoardContext>;
+  observer: boolean;
+  host: boolean;
+  spy: boolean;
+  lockedLayer: boolean;
+};
+
+/** Suffix of a board's locked-layer document, e.g. `space:{id}:main:locked`. */
+export const LOCKED_LAYER_SUFFIX = ":locked";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type BoardTokenPayload = {
   sub: string;
@@ -23,17 +42,23 @@ type BoardTokenPayload = {
 };
 
 const classRoles = new Set(["admin", "tutor", "student", "guest", "observer"]);
-const participantConnections = new Map<
-  string,
-  Set<{ connection: Connection<BoardContext>; observer: boolean }>
->();
+const participantConnections = new Map<string, Set<ConnectionEntry>>();
 
+/**
+ * Applies a change to a participant's Editing permission to their open
+ * board connections. Observers and spy views stay read-only and hosts stay
+ * writable, whatever the permission says. A locked layer is writable only
+ * by hosts, so the permission never opens it to anyone else.
+ */
 export function updateBoardParticipantEditing(
   participantId: string,
   editing: boolean,
 ): void {
   for (const entry of participantConnections.get(participantId) ?? []) {
-    entry.connection.readOnly = entry.observer || !editing;
+    entry.connection.readOnly =
+      entry.observer ||
+      entry.spy ||
+      (entry.lockedLayer ? !entry.host : !entry.host && !editing);
   }
 }
 
@@ -110,26 +135,33 @@ export function createBoardServer(app: FastifyInstance): void {
         throw new Error("Participant is no longer admitted to this board");
       }
 
-      const documentRoomId = documentName.startsWith(`${participant.session.id}:`)
-        ? documentName.slice(participant.session.id.length + 1)
+      // A locked layer follows the same access rules as its board.
+      const lockedLayer = documentName.endsWith(LOCKED_LAYER_SUFFIX);
+      const boardName = lockedLayer
+        ? documentName.slice(0, -LOCKED_LAYER_SUFFIX.length)
+        : documentName;
+      const host = payload.classRole === "admin" || payload.classRole === "tutor";
+      const spy = payload.spy === true;
+      const documentRoomId = boardName.startsWith(`${participant.session.id}:`)
+        ? boardName.slice(participant.session.id.length + 1)
         : null;
-      const documentRoom = documentRoomId
-        ? await prisma.breakoutRoom.findFirst({
-            where: {
-              id: documentRoomId,
-              sessionId: participant.session.id,
-            },
-            select: { id: true },
-          })
-        : null;
+      // Only look up real room ids; anything else can't be a breakout board.
+      const documentRoom =
+        documentRoomId && UUID_PATTERN.test(documentRoomId)
+          ? await prisma.breakoutRoom.findFirst({
+              where: {
+                id: documentRoomId,
+                sessionId: participant.session.id,
+              },
+              select: { id: true },
+            })
+          : null;
       const isOwnBoard = participant.breakoutRoomId
         ? documentRoom?.id === participant.breakoutRoomId
-        : `space:${participant.session.spaceId}:main` === documentName;
+        : `space:${participant.session.spaceId}:main` === boardName;
       const isSpyBoard =
-        payload.spy === true &&
-        (payload.classRole === "admin" ||
-          payload.classRole === "tutor" ||
-          payload.classRole === "observer") &&
+        spy &&
+        (host || payload.classRole === "observer") &&
         documentRoom !== null;
       if (!isOwnBoard && !isSpyBoard) {
         throw new Error("Participant is no longer admitted to this board");
@@ -141,27 +173,37 @@ export function createBoardServer(app: FastifyInstance): void {
         !Array.isArray(participant.permissions)
           ? (participant.permissions as Record<string, unknown>)
           : {};
+      // Everyone with Editing writes the board; only hosts write its locked layer.
       const editing =
         payload.editing !== false &&
+        !spy &&
         payload.classRole !== "observer" &&
-        (typeof storedPermissions.editing === "boolean"
-          ? storedPermissions.editing
-          : true);
+        (lockedLayer
+          ? host
+          : host ||
+            (typeof storedPermissions.editing === "boolean"
+              ? storedPermissions.editing
+              : true));
       connectionConfig.readOnly = !editing;
       return {
         participantId: payload.sub,
         classRole: payload.classRole,
         documentName: payload.documentName,
         editing,
+        host,
+        spy,
+        lockedLayer,
       };
     },
     async connected({ connection, context }) {
       const entries =
-        participantConnections.get(context.participantId) ??
-        new Set<{ connection: Connection<BoardContext>; observer: boolean }>();
-      const entry = {
+        participantConnections.get(context.participantId) ?? new Set<ConnectionEntry>();
+      const entry: ConnectionEntry = {
         connection,
         observer: context.classRole === "observer",
+        host: context.host,
+        spy: context.spy,
+        lockedLayer: context.lockedLayer,
       };
       entries.add(entry);
       participantConnections.set(context.participantId, entries);

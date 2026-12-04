@@ -9,12 +9,14 @@ import swaggerUi from "@fastify/swagger-ui";
 import { config } from "./config.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { boardRoutes } from "./modules/boards/routes.js";
+import { boardUploadRoutes } from "./modules/boards/uploads.js";
 import { breakoutRoutes } from "./modules/breakouts/routes.js";
 import { chatRoutes } from "./modules/chat/routes.js";
 import { inviteRoutes } from "./modules/invites/routes.js";
 import { joinRoutes } from "./modules/join/routes.js";
 import { livekitRoutes } from "./modules/livekit/routes.js";
 import { sessionRoutes } from "./modules/sessions/routes.js";
+import { sessionFeatureRoutes } from "./modules/session-features/routes.js";
 import { spaceRoutes } from "./modules/spaces/routes.js";
 import { registerAuthDecorators } from "./plugins/auth.js";
 
@@ -98,9 +100,11 @@ export function buildApp() {
   app.register(joinRoutes);
   app.register(livekitRoutes);
   app.register(boardRoutes);
+  app.register(boardUploadRoutes);
   app.register(breakoutRoutes);
   app.register(chatRoutes);
   app.register(sessionRoutes);
+  app.register(sessionFeatureRoutes);
 
   app.get(
     "/health",

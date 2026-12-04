@@ -128,19 +128,45 @@ export function createSpaceLink(
 
 export function getBoardToken(
   sessionId: string,
-  options: { roomId?: string; spy?: boolean } = {},
+  options: { roomId?: string; spy?: boolean; layer?: "main" | "locked" } = {},
 ): Promise<{
   token: string;
   documentName: string;
   expiresIn: number;
+  participantId: string;
 }> {
   return request<{
     token: string;
     documentName: string;
     expiresIn: number;
+    participantId: string;
   }>(`/boards/${encodeURIComponent(sessionId)}/token`, {
     method: "POST",
     body: JSON.stringify(options),
+  });
+}
+
+export type BoardUploadKind = "image" | "pdf-page";
+
+/** Asks for a link to upload one board file straight to storage. */
+export function requestBoardUpload(
+  sessionId: string,
+  body: { kind: BoardUploadKind; contentType: string; bytes: number },
+): Promise<{ assetId: string; key: string; uploadUrl: string; expiresIn: number }> {
+  return request(`/boards/${encodeURIComponent(sessionId)}/uploads`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/** Short-lived links to view board files. Keys from another space are left out. */
+export function getBoardAssetUrls(
+  sessionId: string,
+  keys: string[],
+): Promise<{ urls: Record<string, string>; expiresIn: number }> {
+  return request(`/boards/${encodeURIComponent(sessionId)}/assets/urls`, {
+    method: "POST",
+    body: JSON.stringify({ keys }),
   });
 }
 
@@ -319,6 +345,62 @@ export type ChatMessage = {
   body: string;
   createdAt: string;
 };
+
+export type SessionTimer = {
+  mode: "countdown" | "stopwatch";
+  startedAt: string;
+  endsAt: string | null;
+  label: string;
+};
+
+export type SessionTimerSnapshot = {
+  timer: SessionTimer | null;
+  serverNow: string;
+};
+
+export function getSessionTimer(sessionId: string): Promise<SessionTimerSnapshot> {
+  return request<SessionTimerSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/timer`);
+}
+
+export function startSessionTimer(
+  sessionId: string,
+  timer:
+    | { mode: "countdown"; durationMinutes: number }
+    | { mode: "countdown"; endTime: string }
+    | { mode: "stopwatch" },
+): Promise<SessionTimerSnapshot> {
+  return request<SessionTimerSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/timer`, {
+    method: "POST",
+    body: JSON.stringify(timer),
+  });
+}
+
+export function stopSessionTimer(sessionId: string): Promise<SessionTimerSnapshot> {
+  return request<SessionTimerSnapshot>(`/sessions/${encodeURIComponent(sessionId)}/timer`, {
+    method: "DELETE",
+  });
+}
+
+export function updateRaisedHand(
+  sessionId: string,
+  raised: boolean,
+  participantId?: string,
+): Promise<{ participantId: string; raised: boolean; raisedAt: string | null }> {
+  return request<{ participantId: string; raised: boolean; raisedAt: string | null }>(
+    `/sessions/${encodeURIComponent(sessionId)}/hand`,
+    {
+      method: "POST",
+      body: JSON.stringify({ raised, ...(participantId ? { participantId } : {}) }),
+    },
+  );
+}
+
+export function sendSessionReaction(sessionId: string, emoji: string): Promise<{ message: string }> {
+  return request<{ message: string }>(`/sessions/${encodeURIComponent(sessionId)}/reactions`, {
+    method: "POST",
+    body: JSON.stringify({ emoji }),
+  });
+}
 
 export function getChatMessages(
   sessionId: string,
