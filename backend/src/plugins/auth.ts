@@ -27,7 +27,10 @@ declare module "@fastify/jwt" {
       name?: string;
       email?: string;
       role?: UserRole;
+      aud?: string;
       classRole?: string;
+      guestSessionId?: string;
+      tokenUse?: "guest";
       documentName?: string;
       editing?: boolean;
       spy?: boolean;
@@ -37,6 +40,9 @@ declare module "@fastify/jwt" {
       name?: string;
       email?: string;
       role?: UserRole;
+      aud?: string;
+      guestSessionId?: string;
+      tokenUse?: "guest";
     };
   }
 }

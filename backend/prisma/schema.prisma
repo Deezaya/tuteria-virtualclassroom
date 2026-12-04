@@ -70,6 +70,7 @@ model Session {
   timer        Json?
   defaultPermissions Json    @default("{\"editing\":true,\"microphone\":true,\"camera\":true,\"screenShare\":true,\"raiseHand\":true,\"reactions\":true,\"chat\":true,\"fileUploads\":true}")
   participants Participant[]
+  eventStreamTickets EventStreamTicket[]
   chatMessages  ChatMessage[]
   breakoutRooms BreakoutRoom[]
 
@@ -95,12 +96,30 @@ model Participant {
   breakoutRoomId String?      @db.Uuid
   breakoutRoom   BreakoutRoom? @relation(fields: [breakoutRoomId], references: [id], onDelete: SetNull)
   chatMessages ChatMessage[]
+  eventStreamTickets EventStreamTicket[]
 
   @@index([sessionId, status])
   @@index([sessionId, status, joinedAt])
   @@index([userId])
   @@index([breakoutRoomId])
   @@map("participants")
+}
+
+model EventStreamTicket {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenHash     String      @unique
+  participantId String      @db.Uuid
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  sessionId     String      @db.Uuid
+  session       Session     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  stream        String      @db.VarChar(16)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime    @default(now())
+
+  @@index([expiresAt])
+  @@index([participantId, sessionId])
+  @@map("event_stream_tickets")
 }
 
 model BreakoutRoom {

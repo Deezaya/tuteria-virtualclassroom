@@ -5,7 +5,7 @@ import type { ParticipantStatus } from "@prisma/client";
 import { config } from "../../config.js";
 import {
   getOptionalUser,
-  getParticipantCookieId,
+  getParticipantId,
 } from "../join/service.js";
 import { emitSessionEvent } from "../join/events.js";
 
@@ -66,7 +66,7 @@ async function findCurrentParticipant(
   request: FastifyRequest,
   sessionId: string,
 ): Promise<{ authenticated: boolean; participant: SessionParticipant | null }> {
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   if (participantId) {
     const participant = await prisma.participant.findFirst({
       where: { id: participantId, sessionId },

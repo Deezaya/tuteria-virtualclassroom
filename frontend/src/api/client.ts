@@ -1,3 +1,5 @@
+import { clearGuestToken, getGuestToken, setGuestToken } from "./guestToken.js";
+
 const apiUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
 
 if (!apiUrl) {
@@ -18,13 +20,25 @@ async function request<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (
+    path !== "/join" &&
+    !path.startsWith("/auth/") &&
+    !path.startsWith("/invites/")
+  ) {
+    const guestToken = getGuestToken();
+    if (guestToken && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${guestToken}`);
+    }
+  }
+
   const response = await fetch(`${apiUrl}${path}`, {
     ...options,
     credentials: "include",
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
-    },
+    headers,
   });
 
   let payload: unknown;
@@ -482,6 +496,7 @@ export function getSessionAttendance(
 type JoinResponse = {
   session: { id: string; spaceId: string; spaceName: string };
   participant: { id: string; classRole: string; status: JoinStatus };
+  guestToken?: string;
 };
 
 export function resolveInvite(token: string): Promise<{ space: { id: string; name: string } }> {
@@ -495,6 +510,10 @@ export function joinSpace(token: string, name?: string): Promise<JoinResponse> {
   return request<JoinResponse>("/join", {
     method: "POST",
     body: JSON.stringify(name === undefined ? { token } : { token, name }),
+  }).then((result) => {
+    if (result.guestToken) setGuestToken(result.guestToken);
+    else clearGuestToken();
+    return result;
   });
 }
 
@@ -516,12 +535,27 @@ export function getJoinStatus(): Promise<{
   );
 }
 
-export function getJoinEventsUrl(): string {
-  return `${apiUrl}/join/events`;
+export function getJoinEventsTicket(): Promise<{ ticket: string; expiresIn: number }> {
+  return request<{ ticket: string; expiresIn: number }>("/join/events/ticket", {
+    method: "POST",
+  });
 }
 
-export function getSessionEventsUrl(sessionId: string): string {
-  return `${apiUrl}/sessions/${encodeURIComponent(sessionId)}/events`;
+export function getJoinEventsUrl(ticket: string): string {
+  return `${apiUrl}/join/events?ticket=${encodeURIComponent(ticket)}`;
+}
+
+export function getSessionEventsTicket(
+  sessionId: string,
+): Promise<{ ticket: string; expiresIn: number }> {
+  return request<{ ticket: string; expiresIn: number }>(
+    `/sessions/${encodeURIComponent(sessionId)}/events/ticket`,
+    { method: "POST" },
+  );
+}
+
+export function getSessionEventsUrl(sessionId: string, ticket: string): string {
+  return `${apiUrl}/sessions/${encodeURIComponent(sessionId)}/events?ticket=${encodeURIComponent(ticket)}`;
 }
 
 export function getWaitingParticipants(
@@ -542,11 +576,15 @@ export function updateWaitingParticipant(
   );
 }
 
-export function leaveSession(sessionId: string): Promise<{ status: "left"; leftAt: string | null }> {
-  return request<{ status: "left"; leftAt: string | null }>(
+export async function leaveSession(
+  sessionId: string,
+): Promise<{ status: "left"; leftAt: string | null }> {
+  const result = await request<{ status: "left"; leftAt: string | null }>(
     `/sessions/${encodeURIComponent(sessionId)}/leave`,
     { method: "POST" },
   );
+  clearGuestToken();
+  return result;
 }
 
 export function endSession(sessionId: string): Promise<{ message: string }> {
@@ -566,11 +604,13 @@ export function getLiveKitToken(): Promise<{
   });
 }
 
-export function login(email: string, password: string): Promise<UserResponse> {
-  return request<UserResponse>("/auth/login", {
+export async function login(email: string, password: string): Promise<UserResponse> {
+  const result = await request<UserResponse>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
+  clearGuestToken();
+  return result;
 }
 
 export function getCurrentUser(): Promise<UserResponse> {

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { prisma } from "../../db.js";
-import { getOptionalUser, getParticipantCookieId } from "../join/service.js";
+import { getOptionalUser, getParticipantId } from "../join/service.js";
 import { readPermissions } from "../sessions/permissions.js";
 import { LOCKED_LAYER_SUFFIX } from "./service.js";
 
@@ -20,7 +20,7 @@ const errorResponse = {
 };
 
 export async function findCurrentParticipant(request: FastifyRequest, sessionId: string) {
-  const participantId = getParticipantCookieId(request);
+  const participantId = getParticipantId(request);
   if (participantId) {
     return prisma.participant.findUnique({
       where: { id: participantId },

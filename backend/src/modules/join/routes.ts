@@ -8,10 +8,16 @@ import { publishWaitingListChanged } from "../sessions/service.js";
 import { emitJoinStatus, subscribeToJoinStatus } from "./events.js";
 import {
   createObserverRandomId,
+  getGuestTokenPayload,
   getOptionalUser,
-  getParticipantCookieId,
+  getParticipantId,
+  guestTokenAudience,
   hashJoinToken,
 } from "./service.js";
+import {
+  consumeEventStreamTicket,
+  createEventStreamTicket,
+} from "./streamTickets.js";
 
 const joinBodySchema = z.object({
   token: z.string().trim().min(1).max(128),
@@ -82,6 +88,7 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
                 },
                 required: ["id", "classRole", "status"],
               },
+              guestToken: { type: "string" },
             },
             required: ["session", "participant"],
           },
@@ -132,7 +139,7 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
           select: { id: true, endedAt: true, defaultPermissions: true },
         }),
       ]);
-      const currentParticipantId = getParticipantCookieId(request);
+      const currentParticipantId = getParticipantId(request);
       if (!observer && latestSession && !latestSession.endedAt) {
         const previouslyRemoved = await prisma.participant.findFirst({
           where: {
@@ -159,10 +166,28 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
           select: { id: true, classRole: true, status: true },
         });
         if (previouslyDenied) {
-          return reply.code(201).send({
-            session: { id: latestSession.id, spaceId: space.id, spaceName: space.name },
-            participant: previouslyDenied,
-          });
+          const guestToken = previouslyDenied.classRole === "guest"
+            ? request.server.jwt.sign(
+                {
+                  sub: previouslyDenied.id,
+                  aud: guestTokenAudience,
+                  guestSessionId: latestSession.id,
+                  tokenUse: "guest",
+                },
+                { expiresIn: "8h" },
+              )
+            : undefined;
+          return reply
+            .code(201)
+            .setCookie("participant", previouslyDenied.id, {
+              ...participantCookieOptions,
+              signed: true,
+            })
+            .send({
+              session: { id: latestSession.id, spaceId: space.id, spaceName: space.name },
+              participant: previouslyDenied,
+              ...(guestToken ? { guestToken } : {}),
+            });
         }
       }
 
@@ -218,6 +243,18 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
         });
       }
 
+      const guestToken = classRole === "guest"
+        ? request.server.jwt.sign(
+            {
+              sub: participant.id,
+              aud: guestTokenAudience,
+              guestSessionId: session.id,
+              tokenUse: "guest",
+            },
+            { expiresIn: "8h" },
+          )
+        : undefined;
+
       return reply
         .code(201)
         .setCookie("participant", participant.id, {
@@ -227,7 +264,59 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
         .send({
           session: { id: session.id, spaceId: space.id, spaceName: space.name },
           participant,
+          ...(guestToken ? { guestToken } : {}),
         });
+    },
+  );
+
+  app.post(
+    "/join/events/ticket",
+    {
+      schema: {
+        tags: ["Join"],
+        summary: "Create a single-use ticket for the join-status event stream",
+        security: [{ participantCookieAuth: [] }, { guestBearerAuth: [] }],
+        response: {
+          200: {
+            type: "object",
+            properties: {
+              ticket: { type: "string" },
+              expiresIn: { type: "integer" },
+            },
+            required: ["ticket", "expiresIn"],
+          },
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      const participantId = getParticipantId(request);
+      if (!participantId) {
+        return reply.code(401).send({ message: "Join session not found" });
+      }
+
+      const participant = await prisma.participant.findUnique({
+        where: { id: participantId },
+        select: { id: true, sessionId: true, classRole: true, status: true },
+      });
+      const tokenPayload = getGuestTokenPayload(request);
+      if (
+        !participant ||
+        participant.classRole !== "guest" ||
+        (tokenPayload && tokenPayload.guestSessionId !== participant.sessionId) ||
+        !["waiting", "admitted", "denied", "removed"].includes(participant.status)
+      ) {
+        return reply.code(403).send({ message: "Join status is unavailable" });
+      }
+
+      const ticket = await createEventStreamTicket(
+        participant.id,
+        participant.sessionId,
+        "join",
+      );
+      return { ticket, expiresIn: 60 };
     },
   );
 
@@ -237,7 +326,11 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         tags: ["Join"],
         summary: "Stream join status changes for the current waiting guest",
-        security: [{ participantCookieAuth: [] }],
+        security: [{ participantCookieAuth: [] }, { guestBearerAuth: [] }],
+        querystring: {
+          type: "object",
+          properties: { ticket: { type: "string", minLength: 1, maxLength: 128 } },
+        },
         response: {
           200: {
             type: "string",
@@ -248,6 +341,7 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
               },
             },
           },
+          400: errorResponse,
           401: errorResponse,
           404: errorResponse,
           500: errorResponse,
@@ -255,11 +349,26 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (request, reply) => {
-      const participantId = getParticipantCookieId(request);
+      const parsedQuery = z.object({ ticket: z.string().min(1).max(128).optional() })
+        .safeParse(request.query);
+      if (!parsedQuery.success) {
+        return reply.code(400).send({ message: "Invalid stream ticket" });
+      }
+
+      const ticketData = parsedQuery.data.ticket
+        ? await consumeEventStreamTicket(parsedQuery.data.ticket, null, "join")
+        : null;
+      if (parsedQuery.data.ticket && !ticketData) {
+        return reply.code(401).send({ message: "Invalid or expired stream ticket" });
+      }
+
+      const tokenPayload = getGuestTokenPayload(request);
+      const participantId = ticketData?.participantId ?? getParticipantId(request);
       if (!participantId) {
         return reply.code(401).send({ message: "Join session not found" });
       }
 
+      const expectedSessionId = ticketData?.sessionId ?? tokenPayload?.guestSessionId;
       let active = false;
       let closed = false;
       const queuedStatuses: Array<"admitted" | "denied" | "removed"> = [];
@@ -284,15 +393,19 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
 
       let participant;
       try {
-        participant = await prisma.participant.findUnique({
-          where: { id: participantId },
-          select: { classRole: true, status: true },
-        });
+        participant = expectedSessionId
+          ? await prisma.participant.findFirst({
+              where: { id: participantId, sessionId: expectedSessionId },
+              select: { classRole: true, status: true },
+            })
+          : await prisma.participant.findUnique({
+              where: { id: participantId },
+              select: { classRole: true, status: true },
+            });
       } catch (error) {
-        unsubscribe();
+        cleanup();
         throw error;
       }
-
       if (
         !participant ||
         participant.classRole !== "guest" ||
@@ -341,6 +454,7 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
       schema: {
         tags: ["Join"],
         summary: "Get the current participant's join status",
+        security: [{ participantCookieAuth: [] }, { guestBearerAuth: [] }],
         response: {
           200: {
             type: "object",
@@ -363,21 +477,33 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
       },
     },
     async (request, reply) => {
-      const participantId = getParticipantCookieId(request);
+      const participantId = getParticipantId(request);
       if (!participantId) {
         return reply.code(401).send({ message: "Join session not found" });
       }
 
-      const participant = await prisma.participant.findUnique({
-        where: { id: participantId },
-        select: {
-          id: true,
-          status: true,
-          classRole: true,
-          sessionId: true,
-          session: { select: { spaceId: true, space: { select: { name: true } } } },
-        },
-      });
+      const tokenPayload = getGuestTokenPayload(request);
+      const participant = tokenPayload
+        ? await prisma.participant.findFirst({
+            where: { id: participantId, sessionId: tokenPayload.guestSessionId },
+            select: {
+              id: true,
+              status: true,
+              classRole: true,
+              sessionId: true,
+              session: { select: { spaceId: true, space: { select: { name: true } } } },
+            },
+          })
+        : await prisma.participant.findUnique({
+            where: { id: participantId },
+            select: {
+              id: true,
+              status: true,
+              classRole: true,
+              sessionId: true,
+              session: { select: { spaceId: true, space: { select: { name: true } } } },
+            },
+          });
       if (
         !participant ||
         !["waiting", "admitted", "denied", "removed"].includes(participant.status)
