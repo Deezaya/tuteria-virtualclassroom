@@ -5350,4 +5350,438 @@ a {
   box-shadow: var(--shadow-elevated);
 }
 
+.classroom-phone-controls,
+.classroom-phone-control-row {
+  display: contents;
+}
+
+.classroom-phone-menu-trigger,
+.classroom-phone-menu-scrim,
+.classroom-rotate-prompt {
+  display: none;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .room-test-page.classroom-room,
+  .classroom-page {
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .classroom-page {
+    overflow: hidden;
+  }
+
+  .classroom-topbar {
+    z-index: 50;
+    height: 48px;
+    flex-basis: 48px;
+    gap: 5px;
+    padding: 0 7px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .classroom-topbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .classroom-topbar .brand {
+    width: 30px;
+    flex-basis: 30px;
+    margin-right: 0;
+  }
+
+  .classroom-topbar .brand > span:last-child {
+    display: none;
+  }
+
+  .classroom-topbar .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  .classroom-room-tab {
+    padding: 0 6px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .classroom-topbar-icon {
+    width: 32px;
+    height: 32px;
+    flex-basis: 32px;
+  }
+
+  .classroom-invite-trigger {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+
+  .classroom-leave-menu .room-leave-trigger {
+    min-height: 40px;
+    padding: 0 11px;
+    font-size: 11px;
+  }
+
+  .classroom-leave-menu .room-leave-dropdown {
+    position: fixed;
+    top: 56px;
+    right: 60px;
+    z-index: 60;
+  }
+
+  .classroom-workspace,
+  .classroom-workspace.chat-open,
+  .classroom-workspace.chat-open:not(.has-layout-controls) {
+    position: relative;
+    display: block;
+    min-height: 0;
+    flex: 1 1 0;
+    overflow: hidden;
+  }
+
+  .classroom-board {
+    position: absolute;
+    inset: 0;
+    min-height: 0;
+  }
+
+  .classroom-phone-controls {
+    position: fixed;
+    z-index: 40;
+    inset: 0;
+    display: block;
+    pointer-events: none;
+  }
+
+  .phone-classroom.chat-open .classroom-phone-menu-trigger,
+  .phone-classroom.chat-open .classroom-phone-control-row,
+  .phone-classroom.chat-open .reaction-popover {
+    display: none !important;
+  }
+
+  .classroom-phone-menu-scrim {
+    position: fixed;
+    z-index: 0;
+    inset: 48px 0 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    pointer-events: auto;
+  }
+
+  .classroom-phone-menu-trigger {
+    position: fixed;
+    top: calc(56px + env(safe-area-inset-top));
+    right: 12px;
+    z-index: 2;
+    display: grid;
+    width: 40px;
+    height: 40px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 50%;
+    background: rgba(17, 29, 49, 0.66);
+    color: #fff;
+    cursor: pointer;
+    pointer-events: auto;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+
+  .classroom-phone-menu-trigger .classroom-chat-unread {
+    border-color: rgba(17, 29, 49, 0.66);
+  }
+
+  .classroom-phone-control-row {
+    position: fixed;
+    right: 7px;
+    bottom: calc(7px + env(safe-area-inset-bottom));
+    left: 7px;
+    z-index: 1;
+    display: flex;
+    width: max-content;
+    max-width: calc(100vw - 14px);
+    min-height: 46px;
+    align-items: center;
+    gap: 2px;
+    overflow-x: auto;
+    padding: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 15px;
+    background: rgba(17, 29, 49, 0.7);
+    box-shadow: 0 8px 26px rgba(5, 12, 25, 0.2);
+    opacity: 0;
+    pointer-events: none;
+    scrollbar-width: none;
+    transform: translateY(calc(100% + 16px));
+    transition: opacity 160ms ease, transform 180ms ease, visibility 180ms;
+    visibility: hidden;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+
+  .classroom-phone-control-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .classroom-phone-controls.is-open .classroom-phone-control-row {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+    visibility: visible;
+  }
+
+  .classroom-phone-control-row .classroom-layout-bar,
+  .classroom-phone-control-row .classroom-action-bar {
+    display: flex;
+    min-width: max-content;
+    flex: 0 0 auto;
+    align-items: center;
+    flex-direction: row;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .classroom-phone-control-row .classroom-layout-bar button,
+  .classroom-phone-control-row .classroom-action-bar button {
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+
+  .phone-classroom .classroom-side-panel:not(.chat-open) {
+    position: absolute;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    z-index: 4;
+    width: min(230px, calc(100vw - 78px));
+    max-height: 42%;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    background: rgba(16, 27, 46, 0.94);
+    box-shadow: 0 10px 28px rgba(5, 12, 25, 0.28);
+  }
+
+  .phone-classroom .classroom-video-panel {
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .phone-classroom .classroom-video-heading {
+    min-height: 36px;
+    padding: 6px 9px;
+  }
+
+  .phone-classroom .classroom-video-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding: 6px;
+  }
+
+  .phone-classroom .classroom-video-tile {
+    aspect-ratio: 1.4;
+  }
+
+  .phone-classroom .classroom-side-panel.phone-video-collapsed {
+    width: 52px;
+    height: 52px;
+    max-height: 52px;
+    border-radius: 50%;
+  }
+
+  .phone-classroom .classroom-video-panel.phone-video-collapsed {
+    display: grid;
+    width: 50px;
+    height: 50px;
+    min-height: 0;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 50%;
+    background: #1a2941;
+    cursor: pointer;
+  }
+
+  .phone-classroom .phone-video-collapsed > :not(.classroom-phone-video-bubble) {
+    display: none;
+  }
+
+  .classroom-phone-video-bubble {
+    display: grid;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+    color: #fff;
+  }
+
+  .phone-classroom .classroom-side-panel.chat-open {
+    position: absolute;
+    z-index: 12;
+    inset: 0;
+    display: block;
+    overflow: visible;
+    pointer-events: none;
+    background: transparent;
+  }
+
+  .phone-classroom .classroom-side-panel.chat-open > :not(.classroom-chat-panel) {
+    display: none;
+  }
+
+  .phone-classroom .classroom-chat-panel {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: min(360px, calc(100vw - 16px));
+    height: auto;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    background: #101b2e;
+    box-shadow: 0 12px 36px rgba(5, 12, 25, 0.35);
+    pointer-events: auto;
+    animation: phone-chat-slide-in 180ms ease-out;
+  }
+
+  .phone-classroom .classroom-chat-panel > header button {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+  }
+
+  .classroom-error {
+    position: fixed;
+    top: calc(48px + 58px + 8px + env(safe-area-inset-top));
+    right: 12px;
+    left: auto;
+    z-index: 20;
+    display: flex;
+    width: min(320px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid #f1c6c6;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 6px 20px rgba(16, 33, 67, 0.16);
+    line-height: 1.45;
+  }
+
+  .classroom-error button {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    place-items: center;
+    margin: -4px -5px 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: #b52e35;
+    cursor: pointer;
+  }
+
+  .classroom-error button:hover {
+    background: #fcecec;
+  }
+
+  .phone-classroom .reaction-popover {
+    z-index: 3;
+    max-width: calc(100vw - 16px);
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .classroom-phone-reactions {
+    position: fixed;
+    z-index: 35;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .classroom-phone-floating-reaction {
+    position: absolute;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    font-size: 38px;
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.3));
+    pointer-events: none;
+    animation: phone-reaction-float 2.4s ease-out forwards;
+  }
+
+  @keyframes phone-reaction-float {
+    0% { opacity: 0; transform: translate(-50%, 0) scale(0.65); }
+    15% { opacity: 1; transform: translate(-50%, -12px) scale(1.1); }
+    100% { opacity: 0; transform: translate(-50%, -120px) scale(1); }
+  }
+
+  .phone-classroom .classroom-admit-bar {
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    max-width: calc(100% - 24px);
+  }
+
+  .classroom-rotate-prompt {
+    position: fixed;
+    z-index: 100;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    background: #101b2e;
+    color: #fff;
+    text-align: center;
+  }
+
+  .classroom-rotate-prompt > div {
+    display: flex;
+    max-width: 320px;
+    align-items: center;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .classroom-rotate-prompt p {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .classroom-rotate-prompt button {
+    display: inline-flex;
+    min-height: 38px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 15px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+  }
+}
+
+@keyframes phone-chat-slide-in {
+  from { opacity: 0.6; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
 

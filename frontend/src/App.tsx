@@ -3,10 +3,12 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -29,6 +31,8 @@ import {
   Grid2X2,
   List,
   LogOut,
+  Maximize,
+  Menu,
   Mic,
   MicOff,
   MessageCircle,
@@ -1254,6 +1258,7 @@ const permissionKeys: PermissionKey[] = [
   "fileUploads",
 ];
 const maxRenderedChatMessages = 200;
+const PHONE_MEDIA_QUERY = "(max-width: 767px), (pointer: coarse)";
 const reactionEmojis = ["👍", "👏", "❤️", "😂", "😮", "⭐"] as const;
 type ReactionEmoji = (typeof reactionEmojis)[number];
 type FloatingReaction = {
@@ -1261,6 +1266,22 @@ type FloatingReaction = {
   participantId: string;
   emoji: ReactionEmoji;
 };
+type PhoneVideoDrag = {
+  pointerId: number;
+  pointerX: number;
+  pointerY: number;
+  offsetX: number;
+  offsetY: number;
+  baseLeft: number;
+  baseTop: number;
+  width: number;
+  height: number;
+  moved: boolean;
+};
+
+function isPhoneViewport(): boolean {
+  return typeof window !== "undefined" && window.matchMedia(PHONE_MEDIA_QUERY).matches;
+}
 
 function isSessionTimer(value: unknown): value is SessionTimer {
   if (typeof value !== "object" || value === null) return false;
@@ -1656,6 +1677,15 @@ function RoomTestControls({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmEnding, setConfirmEnding] = useState(false);
   const [screenSharePending, setScreenSharePending] = useState(false);
+  const [classroomErrorDismissed, setClassroomErrorDismissed] = useState(false);
+  const [isPhone, setIsPhone] = useState(isPhoneViewport);
+  const [isPhonePortrait, setIsPhonePortrait] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(orientation: portrait)").matches,
+  );
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [phoneVideoCollapsed, setPhoneVideoCollapsed] = useState(false);
+  const [phoneVideoOffset, setPhoneVideoOffset] = useState({ x: 0, y: 0 });
+  const phoneVideoDragRef = useRef<PhoneVideoDrag | null>(null);
   const [layout, setLayout] = useState<"grid" | "sidebar" | "floating">("grid");
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -1724,12 +1754,13 @@ function RoomTestControls({
   const [myHandRaised, setMyHandRaised] = useState(false);
   const [handRaisedAtById, setHandRaisedAtById] = useState<Record<string, string>>({});
   const [reactionPopoverOpen, setReactionPopoverOpen] = useState(false);
-  const [reactionAnchor, setReactionAnchor] = useState({ top: 0, right: 0 });
+  const [reactionAnchor, setReactionAnchor] = useState({ top: 0, right: 0, left: 0 });
   const [floatingReactions, setFloatingReactions] = useState<FloatingReaction[]>([]);
   const nextReactionIdRef = useRef(0);
   const reactionTimeoutsRef = useRef(new Set<number>());
   const timerMenuRef = useRef<HTMLDivElement>(null);
   const reactionPopoverRef = useRef<HTMLDivElement>(null);
+  const reactionButtonRef = useRef<HTMLButtonElement>(null);
   const [breakoutState, setBreakoutState] = useState<BreakoutState>({
     rooms: [],
     unassigned: [],
@@ -1832,6 +1863,29 @@ function RoomTestControls({
   chatOpenRef.current = chatOpen;
   localParticipantIdRef.current = localParticipant.identity;
   timerSnapshotRef.current = timerSnapshot;
+
+  useEffect(() => {
+    const phoneQuery = window.matchMedia(PHONE_MEDIA_QUERY);
+    const portraitQuery = window.matchMedia("(orientation: portrait)");
+    const updateViewport = () => {
+      setIsPhone(phoneQuery.matches);
+      setIsPhonePortrait(portraitQuery.matches);
+    };
+    updateViewport();
+    phoneQuery.addEventListener("change", updateViewport);
+    portraitQuery.addEventListener("change", updateViewport);
+    return () => {
+      phoneQuery.removeEventListener("change", updateViewport);
+      portraitQuery.removeEventListener("change", updateViewport);
+    };
+  }, []);
+
+  useEffect(() => {
+    setClassroomErrorDismissed(false);
+    if (!isPhone || !error) return;
+    const timeout = window.setTimeout(() => setClassroomErrorDismissed(true), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [error, isPhone]);
 
   const notifyTimerExpired = useCallback((startedAt: string) => {
     if (notifiedTimerRef.current === startedAt) return;
@@ -2653,6 +2707,47 @@ function RoomTestControls({
     return () => document.removeEventListener("pointerdown", closeReactionOnOutside);
   }, [reactionPopoverOpen]);
 
+  useLayoutEffect(() => {
+    if (!isPhone || !reactionPopoverOpen) return;
+
+    const positionReactionPopover = () => {
+      const picker = reactionPopoverRef.current;
+      const button = reactionButtonRef.current;
+      if (!picker || !button) return;
+
+      const pickerRect = picker.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
+      const edgeGap = 8;
+      const left = Math.max(
+        edgeGap,
+        Math.min(
+          window.innerWidth - pickerRect.width - edgeGap,
+          buttonRect.left + buttonRect.width / 2 - pickerRect.width / 2,
+        ),
+      );
+      const top = Math.max(
+        edgeGap,
+        Math.min(
+          buttonRect.top - pickerRect.height - edgeGap - 6,
+          window.innerHeight - pickerRect.height - edgeGap,
+        ),
+      );
+      setReactionAnchor((current) =>
+        current.left === left && current.top === top
+          ? current
+          : { ...current, left, top },
+      );
+    };
+
+    positionReactionPopover();
+    window.addEventListener("resize", positionReactionPopover);
+    window.addEventListener("scroll", positionReactionPopover, true);
+    return () => {
+      window.removeEventListener("resize", positionReactionPopover);
+      window.removeEventListener("scroll", positionReactionPopover, true);
+    };
+  }, [isPhone, reactionPopoverOpen]);
+
   useEffect(() => {
     if (!inviteMenuOpen) return;
     function closeInviteOnOutside(event: PointerEvent) {
@@ -3195,6 +3290,68 @@ function RoomTestControls({
     setDismissedGuestIds((current) => new Set(current).add(guestId));
   }
 
+  async function enterPhoneFullscreen() {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen is not available in every mobile browser.
+    }
+    try {
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock: (requested: "landscape") => Promise<void>;
+      };
+      await orientation.lock("landscape");
+    } catch {
+      // Orientation locking is not supported on iOS.
+    }
+  }
+
+  function startPhoneVideoDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!isPhone || event.button !== 0) return;
+    if (event.target instanceof Element && event.target.closest("button, a, input, textarea")) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    phoneVideoDragRef.current = {
+      pointerId: event.pointerId,
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      offsetX: phoneVideoOffset.x,
+      offsetY: phoneVideoOffset.y,
+      baseLeft: rect.left - phoneVideoOffset.x,
+      baseTop: rect.top - phoneVideoOffset.y,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function movePhoneVideo(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = phoneVideoDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.pointerX;
+    const dy = event.clientY - drag.pointerY;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    drag.moved = true;
+    const left = Math.max(8, Math.min(window.innerWidth - drag.width - 8, drag.baseLeft + dx));
+    const top = Math.max(8, Math.min(window.innerHeight - drag.height - 8, drag.baseTop + dy));
+    setPhoneVideoOffset({ x: left - drag.baseLeft, y: top - drag.baseTop });
+  }
+
+  function endPhoneVideoDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = phoneVideoDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    phoneVideoDragRef.current = null;
+    if (!drag.moved) setPhoneVideoCollapsed((collapsed) => !collapsed);
+  }
+
+  function cancelPhoneVideoDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (phoneVideoDragRef.current?.pointerId === event.pointerId) {
+      phoneVideoDragRef.current = null;
+    }
+  }
+
   async function leave() {
     reconnectAttemptRef.current += 1;
     setLeaving(true);
@@ -3225,6 +3382,18 @@ function RoomTestControls({
 
   return (
     <section className="classroom-page">
+      {isPhone && isPhonePortrait && (
+        <div className="classroom-rotate-prompt" role="dialog" aria-modal="true">
+          <div>
+            <Maximize aria-hidden="true" size={30} />
+            <p>Rotate your phone to join the class</p>
+            <button onClick={() => void enterPhoneFullscreen()} type="button">
+              <Maximize aria-hidden="true" size={15} />
+              Fullscreen
+            </button>
+          </div>
+        </div>
+      )}
       <header className="classroom-topbar">
         <Logo />
         {isHostClassRole ? (
@@ -3594,7 +3763,10 @@ function RoomTestControls({
             aria-haspopup="menu"
             className="room-leave-trigger"
             disabled={leaving}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={() => {
+              setPhoneMenuOpen(false);
+              setMenuOpen((open) => !open);
+            }}
             type="button"
           >
             Leave
@@ -3876,7 +4048,7 @@ function RoomTestControls({
         </div>
       )}
 
-      <div className={`classroom-workspace layout-${layout}${isHostClassRole || classRole === "observer" ? " has-layout-controls" : ""}${chatOpen ? " chat-open" : ""}`}>
+      <div className={`classroom-workspace${isPhone ? " phone-classroom" : ""} layout-${layout}${isHostClassRole || classRole === "observer" ? " has-layout-controls" : ""}${chatOpen ? " chat-open" : ""}`}>
         <main className="classroom-board">
           <div className="classroom-whiteboard">
             <Suspense fallback={<div className="classroom-whiteboard-loading">Loading board…</div>}>
@@ -3891,7 +4063,21 @@ function RoomTestControls({
               />
             </Suspense>
           </div>
-          {error && !confirmEnding && <p className="classroom-error" role="alert">{error}</p>}
+          {error && !confirmEnding && !classroomErrorDismissed && (
+            <p className="classroom-error" role="alert">
+              {error}
+              {isPhone && (
+                <button
+                  aria-label="Dismiss error message"
+                  onClick={() => setClassroomErrorDismissed(true)}
+                  title="Dismiss"
+                  type="button"
+                >
+                  <X aria-hidden="true" size={16} />
+                </button>
+              )}
+            </p>
+          )}
           {isHostClassRole && waitingError && (
             <p className="classroom-waiting-error" role="alert">{waitingError}</p>
           )}
@@ -3930,7 +4116,7 @@ function RoomTestControls({
           )}
         </main>
 
-        <aside className={`classroom-side-panel${chatOpen ? " chat-open" : ""}`}>
+        <aside className={`classroom-side-panel${chatOpen ? " chat-open" : ""}${isPhone && phoneVideoCollapsed && !chatOpen && !peopleOpen && !breakoutPanelOpen && !isViewingSpyRoom ? " phone-video-collapsed" : ""}`}>
           {isViewingSpyRoom ? (
             <section aria-label={`Spy mode: ${currentBreakoutRoom?.name ?? "breakout room"}`} className="classroom-spy-view">
               <header className="classroom-spy-heading">
@@ -4172,7 +4358,34 @@ function RoomTestControls({
               </div>
             </div>
           ) : (
-            <div className="classroom-video-panel">
+            <div
+              aria-label={isPhone ? (phoneVideoCollapsed ? "Expand video tiles" : "Video tiles. Tap to collapse or expand; drag to move.") : undefined}
+              className={`classroom-video-panel${isPhone && phoneVideoCollapsed ? " phone-video-collapsed" : ""}`}
+              onKeyDown={(event) => {
+                if (
+                  isPhone &&
+                  event.target === event.currentTarget &&
+                  (event.key === "Enter" || event.key === " ")
+                ) {
+                  event.preventDefault();
+                  setPhoneVideoCollapsed((collapsed) => !collapsed);
+                }
+              }}
+              onPointerCancel={cancelPhoneVideoDrag}
+              onPointerDown={startPhoneVideoDrag}
+              onPointerMove={movePhoneVideo}
+              onPointerUp={endPhoneVideoDrag}
+              role={isPhone ? "group" : undefined}
+              style={isPhone ? {
+                transform: `translate3d(${phoneVideoOffset.x}px, ${phoneVideoOffset.y}px, 0)`,
+              } : undefined}
+              tabIndex={isPhone ? 0 : undefined}
+            >
+              {isPhone && phoneVideoCollapsed && (
+                <span aria-hidden="true" className="classroom-phone-video-bubble">
+                  <Video size={20} />
+                </span>
+              )}
               <header className="classroom-video-heading">
                 <strong>
                   {boardRoomId && currentBreakoutRoom
@@ -4228,7 +4441,7 @@ function RoomTestControls({
                                             {handRaisedAtById[participant.identity] && (
                         <span aria-label="Hand raised" className="tile-hand-badge" role="img" title="Hand raised">✋</span>
                       )}
-                      {floatingReactions
+                      {!isPhone && floatingReactions
                         .filter((reaction) => reaction.participantId === participant.identity)
                         .map((reaction) => (
                           <span aria-hidden="true" className="floating-reaction" key={reaction.id}>
@@ -4380,11 +4593,49 @@ function RoomTestControls({
           )}
         </aside>
 
+        {isPhone && floatingReactions.length > 0 && (
+          <div aria-hidden="true" className="classroom-phone-reactions">
+            {floatingReactions.map((reaction) => (
+              <span
+                className="classroom-phone-floating-reaction"
+                key={reaction.id}
+                style={{ left: `${24 + (reaction.id * 31) % 52}%` }}
+              >
+                {reaction.emoji}
+              </span>
+            ))}
+          </div>
+        )}
+
         {permissionNotice && (
           <div className="classroom-permission-notice" role="status">{permissionNotice}</div>
         )}
 
-        {(isHostClassRole || classRole === "observer") && (
+        <div className={`classroom-phone-controls${phoneMenuOpen ? " is-open" : ""}`}>
+          {phoneMenuOpen && (
+            <button
+              aria-label="Close classroom tools menu"
+              className="classroom-phone-menu-scrim"
+              onPointerDown={() => setPhoneMenuOpen(false)}
+              type="button"
+            />
+          )}
+          <button
+            aria-expanded={phoneMenuOpen}
+            aria-label={phoneMenuOpen ? "Close classroom tools menu" : "Open classroom tools menu"}
+            className="classroom-phone-menu-trigger"
+            onClick={() => setPhoneMenuOpen((open) => !open)}
+            type="button"
+          >
+            <Menu aria-hidden="true" size={20} />
+            {chatUnread > 0 && !chatOpen && (
+              <span aria-label={`${chatUnread} unread messages`} className="classroom-chat-unread">
+                {chatUnread > 99 ? "99+" : chatUnread}
+              </span>
+            )}
+          </button>
+          <div className="classroom-phone-control-row">
+            {(isHostClassRole || classRole === "observer") && (
           <nav aria-label="Participant layout" className="classroom-layout-bar">
             {isHostClassRole && (
               <>
@@ -4470,13 +4721,23 @@ function RoomTestControls({
             disabled={!canUseReactions}
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
+              const picker = reactionPopoverRef.current?.getBoundingClientRect();
+              const pickerWidth = picker?.width ?? 254;
+              const pickerHeight = picker?.height ?? 50;
+              const center = rect.left + rect.width / 2;
+              const left = Math.max(
+                8,
+                Math.min(window.innerWidth - pickerWidth - 8, center - pickerWidth / 2),
+              );
               setReactionAnchor({
-                top: rect.top + rect.height / 2,
+                top: isPhone ? rect.top - pickerHeight - 14 : rect.top + rect.height / 2,
                 right: window.innerWidth - rect.left + 10,
+                left,
               });
               setReactionPopoverOpen((open) => !open);
             }}
             onPointerDown={(event) => event.stopPropagation()}
+            ref={reactionButtonRef}
             title={
               classRole === "observer"
                 ? "Observers cannot send reactions"
@@ -4488,26 +4749,6 @@ function RoomTestControls({
           >
             <Smile aria-hidden="true" size={17} />
           </button>
-          {reactionPopoverOpen && (
-            <div
-              className="reaction-popover"
-              ref={reactionPopoverRef}
-              role="menu"
-              style={{ top: reactionAnchor.top, right: reactionAnchor.right }}
-            >
-              {reactionEmojis.map((emoji) => (
-                <button
-                  aria-label={`Send ${emoji}`}
-                  key={emoji}
-                  onClick={() => void sendReaction(emoji)}
-                  role="menuitem"
-                  type="button"
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          )}
           <button aria-label={peopleOpen ? "Close people panel" : "Open people panel"} className={peopleOpen ? "selected" : ""} onClick={() => {
             setChatOpen(false);
             setPeopleOpen((open) => !open);
@@ -4521,6 +4762,8 @@ function RoomTestControls({
               if (isViewingSpyRoom) return;
               const opening = !chatOpen;
               setChatOpen(opening);
+              setPhoneMenuOpen(false);
+              setReactionPopoverOpen(false);
               setPeopleOpen(false);
               if (opening) setBreakoutPanelOpen(false);
               if (opening) setChatUnread(0);
@@ -4537,6 +4780,32 @@ function RoomTestControls({
             )}
           </button>
         </nav>
+          </div>
+          {reactionPopoverOpen && (
+            <div
+              className="reaction-popover"
+              ref={reactionPopoverRef}
+              role="menu"
+              style={
+                isPhone
+                  ? { top: reactionAnchor.top, left: reactionAnchor.left }
+                  : { top: reactionAnchor.top, right: reactionAnchor.right }
+              }
+            >
+              {reactionEmojis.map((emoji) => (
+                <button
+                  aria-label={`Send ${emoji}`}
+                  key={emoji}
+                  onClick={() => void sendReaction(emoji)}
+                  role="menuitem"
+                  type="button"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {confirmEnding && (
