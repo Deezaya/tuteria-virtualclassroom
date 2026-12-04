@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   Ban,
   Eye,
   FilePlus2,
@@ -514,34 +515,39 @@ export function Toolbar(props: ToolbarProps) {
   return (
     <>
       <div aria-label="Whiteboard tools" className="tb-toolbar" onMouseDown={keepFocus} role="toolbar">
-        {groups.map((group, index) => (
-          <div className="tb-group" key={index}>
-            {group.map((entry, entryIndex) => renderEntry(entry, `${index}-${entryIndex}`))}
-          </div>
-        ))}
+        <span aria-label="Tuteria" className="tb-phone-brand">
+          <Bookmark aria-hidden="true" size={20} />
+        </span>
+        <div className="tb-tools-scroll">
+          {groups.map((group, index) => (
+            <div className="tb-group" key={index}>
+              {group.map((entry, entryIndex) => renderEntry(entry, `${index}-${entryIndex}`))}
+            </div>
+          ))}
 
-        <div className="tb-spacer" />
+          <div className="tb-spacer" />
 
-        {props.followingName && (
-          <span className="tb-chip is-following">
-            <Navigation aria-hidden="true" size={14} />
-            Following {props.followingName}
-          </span>
-        )}
-        {!canEdit && (
-          <span className="tb-chip">
-            <Eye aria-hidden="true" size={14} />
-            View only
-          </span>
-        )}
-        {connection !== "Connected" && (
-          <span
-            aria-live="polite"
-            className={`tb-chip ${connection === "Offline" ? "is-offline" : "is-reconnecting"}`}
-          >
-            {connection}
-          </span>
-        )}
+          {props.followingName && (
+            <span className="tb-chip is-following">
+              <Navigation aria-hidden="true" size={14} />
+              Following {props.followingName}
+            </span>
+          )}
+          {!canEdit && (
+            <span className="tb-chip">
+              <Eye aria-hidden="true" size={14} />
+              View only
+            </span>
+          )}
+          {connection !== "Connected" && (
+            <span
+              aria-live="polite"
+              className={`tb-chip ${connection === "Offline" ? "is-offline" : "is-reconnecting"}`}
+            >
+              {connection}
+            </span>
+          )}
+        </div>
       </div>
       <input
         accept="application/pdf"
