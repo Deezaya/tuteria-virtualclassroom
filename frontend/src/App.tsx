@@ -11,6 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   LiveKitRoom,
   ParticipantTile,
@@ -1758,6 +1759,7 @@ function RoomTestControls({
   const [waitingError, setWaitingError] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   const inviteMenuRef = useRef<HTMLDivElement>(null);
+  const invitePopupRef = useRef<HTMLElement>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const [inviteMenuOpen, setInviteMenuOpen] = useState(false);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
@@ -1809,6 +1811,7 @@ function RoomTestControls({
   const nextReactionIdRef = useRef(0);
   const reactionTimeoutsRef = useRef(new Set<number>());
   const timerMenuRef = useRef<HTMLDivElement>(null);
+  const timerPopupRef = useRef<HTMLElement>(null);
   const reactionPopoverRef = useRef<HTMLDivElement>(null);
   const reactionButtonRef = useRef<HTMLButtonElement>(null);
   const [breakoutState, setBreakoutState] = useState<BreakoutState>({
@@ -1849,6 +1852,7 @@ function RoomTestControls({
   const observerCopiedTimerRef = useRef<number | null>(null);
   const permissionNoticeTimerRef = useRef<number | null>(null);
   const hostControlsRef = useRef<HTMLDivElement>(null);
+  const hostControlsPopupRef = useRef<HTMLElement>(null);
   const personMenuRef = useRef<HTMLDivElement>(null);
   const isHostClassRole = classRole === "admin" || classRole === "tutor";
   // Leading Mode lives on the whiteboard; this panel switches it.
@@ -2753,7 +2757,13 @@ function RoomTestControls({
   useEffect(() => {
     if (!timerMenuOpen) return;
     function closeTimerOnOutside(event: PointerEvent) {
-      if (!timerMenuRef.current?.contains(event.target as Node)) setTimerMenuOpen(false);
+      const target = event.target as Node;
+      if (
+        !timerMenuRef.current?.contains(target) &&
+        !timerPopupRef.current?.contains(target)
+      ) {
+        setTimerMenuOpen(false);
+      }
     }
     document.addEventListener("pointerdown", closeTimerOnOutside);
     return () => document.removeEventListener("pointerdown", closeTimerOnOutside);
@@ -2814,7 +2824,11 @@ function RoomTestControls({
   useEffect(() => {
     if (!inviteMenuOpen) return;
     function closeInviteOnOutside(event: PointerEvent) {
-      if (!inviteMenuRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !inviteMenuRef.current?.contains(target) &&
+        !invitePopupRef.current?.contains(target)
+      ) {
         setInviteMenuOpen(false);
       }
     }
@@ -2835,6 +2849,7 @@ function RoomTestControls({
       const target = event.target as Node;
       if (
         !hostControlsRef.current?.contains(target) &&
+        !hostControlsPopupRef.current?.contains(target) &&
         !personMenuRef.current?.contains(target)
       ) {
         setHostControlsOpen(false);
@@ -3443,6 +3458,240 @@ function RoomTestControls({
     }
   }
 
+  const hostControlsPopup = (
+    <section
+      aria-label="Host controls"
+      className={`classroom-host-popup${isPhone ? " phone-popup" : ""}`}
+      ref={hostControlsPopupRef}
+      role="dialog"
+    >
+      <header>
+        <strong>Host controls</strong>
+        <button
+          aria-label="Close host controls"
+          className="classroom-host-close"
+          onClick={() => setHostControlsOpen(false)}
+          type="button"
+        >
+          <X aria-hidden="true" size={16} />
+        </button>
+      </header>
+      <div className="classroom-host-section">
+        <span className="classroom-section-label">EVERYONE</span>
+        {hostControlsLoading ? (
+          <div aria-label="Loading permissions" className="classroom-host-skeleton">
+            {permissionKeys.map((key) => <i key={key} />)}
+          </div>
+        ) : permissionKeys.map((key) => (
+          <button
+            aria-checked={defaultPermissions[key]}
+            className="classroom-permission-toggle"
+            disabled={pendingHostOperations.has(`everyone:${key}`) || hostControlsLoading}
+            key={key}
+            onClick={() => void toggleEveryonePermission(key)}
+            role="switch"
+            type="button"
+          >
+            <span>{permissionLabels[key]}</span>
+            <i className={defaultPermissions[key] ? "enabled" : ""} />
+          </button>
+        ))}
+      </div>
+      <div className="classroom-observer-link">
+        <label htmlFor="classroom-observer-link">Observer link</label>
+        {observerLinkLoading ? (
+          <span className="classroom-host-loading">Loading link…</span>
+        ) : observerLink ? (
+          <div>
+            <input id="classroom-observer-link" readOnly value={observerLink} />
+            <button onClick={() => void copyObserverLink()} type="button">
+              {observerLinkCopied ? "Copied ✓" : "Copy"}
+            </button>
+          </div>
+        ) : null}
+        {observerLinkError && <p role="alert">{observerLinkError}</p>}
+      </div>
+      <button
+        aria-checked={leadingState.active}
+        className="classroom-permission-toggle classroom-leading-toggle"
+        disabled={!leadingState.available}
+        onClick={() => leadingControl.toggle()}
+        role="switch"
+        title={
+          leadingState.available
+            ? "Students follow your board view: tab, zoom and scroll"
+            : "Available on the board, when you're not spying on a breakout room"
+        }
+        type="button"
+      >
+        <span>
+          Leading Mode
+          <small>
+            {!leadingState.active
+              ? "Students follow your board view"
+              : leadingState.byMe
+                ? "On: students follow your view"
+                : `On: ${leadingState.leaderName ?? "another tutor"} is leading`}
+          </small>
+        </span>
+        <i className={leadingState.active ? "enabled" : ""} />
+      </button>
+      {hostControlsError && <p className="classroom-host-error" role="alert">{hostControlsError}</p>}
+      {participantsLoadError && <p className="classroom-host-error" role="alert">{participantsLoadError}</p>}
+    </section>
+  );
+  const timerPopup = (
+    <section
+      aria-label="Class timer"
+      className={`classroom-timer-popup${isPhone ? " phone-popup" : ""}`}
+      ref={timerPopupRef}
+      role="dialog"
+    >
+      {timer && (
+        <div className="classroom-timer-card">
+          <div>
+            <strong>{timer.label}</strong>
+            <span>{formatTimerDisplay(timerSeconds)}</span>
+          </div>
+          {isHostClassRole && (
+            <button disabled={timerBusy} onClick={() => void stopTimer()} type="button">
+              Stop
+            </button>
+          )}
+        </div>
+      )}
+      {isHostClassRole ? (
+        <>
+          <span className="classroom-timer-section-label">QUICK DURATIONS</span>
+          <div className="classroom-timer-quick-durations">
+            {[15, 30, 60].map((minutes) => (
+              <button
+                disabled={timerBusy}
+                key={minutes}
+                onClick={() => void startTimer({ mode: "countdown", durationMinutes: minutes })}
+                type="button"
+              >
+                {minutes === 60 ? "1 HOUR" : `${minutes} MIN`}
+              </button>
+            ))}
+          </div>
+          <div className="classroom-timer-divider" />
+          <button
+            aria-expanded={timerPanel === "end-time"}
+            className="classroom-timer-option"
+            onClick={() => setTimerPanel((current) => current === "end-time" ? null : "end-time")}
+            type="button"
+          >
+            <Clock3 aria-hidden="true" size={16} />
+            <span>Set End Time</span>
+          </button>
+          {timerPanel === "end-time" && (
+            <form
+              className="classroom-timer-input-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void startTimer({ mode: "countdown", endTime: timerEndTimeInput });
+              }}
+            >
+              <input
+                aria-label="Timer end time"
+                onChange={(event) => setTimerEndTimeInput(event.target.value)}
+                required
+                type="time"
+                value={timerEndTimeInput}
+              />
+              <button className="classroom-timer-start-button" disabled={timerBusy} type="submit">
+                Start
+              </button>
+            </form>
+          )}
+          <button
+            aria-expanded={timerPanel === "custom"}
+            className="classroom-timer-option"
+            onClick={() => setTimerPanel((current) => current === "custom" ? null : "custom")}
+            type="button"
+          >
+            <Settings aria-hidden="true" size={16} />
+            <span>Set Custom Time</span>
+          </button>
+          {timerPanel === "custom" && (
+            <form
+              className="classroom-timer-input-row"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const durationMinutes = Number(timerCustomMinutes);
+                if (Number.isInteger(durationMinutes) && durationMinutes >= 1 && durationMinutes <= 600) {
+                  void startTimer({ mode: "countdown", durationMinutes });
+                }
+              }}
+            >
+              <input
+                aria-label="Custom timer minutes"
+                inputMode="numeric"
+                max="600"
+                min="1"
+                onChange={(event) => setTimerCustomMinutes(event.target.value)}
+                required
+                type="number"
+                value={timerCustomMinutes}
+              />
+              <button className="classroom-timer-start-button" disabled={timerBusy} type="submit">
+                Start
+              </button>
+            </form>
+          )}
+          <button
+            className="classroom-timer-option"
+            disabled={timerBusy}
+            onClick={() => void startTimer({ mode: "stopwatch" })}
+            type="button"
+          >
+            <Play aria-hidden="true" size={16} />
+            <span>Stopwatch</span>
+          </button>
+        </>
+      ) : !timer ? (
+        <p className="classroom-timer-empty">No timer is running.</p>
+      ) : null}
+    </section>
+  );
+  const invitePopup = (
+    <section
+      aria-label="Invite others"
+      className={`classroom-invite-popup${isPhone ? " phone-popup" : ""}`}
+      ref={invitePopupRef}
+      role="dialog"
+    >
+      <header>
+        <strong>Invite others</strong>
+        <button
+          aria-label="Close invite links"
+          className="classroom-invite-close"
+          onClick={() => setInviteMenuOpen(false)}
+          type="button"
+        >
+          <X aria-hidden="true" size={16} />
+        </button>
+      </header>
+      {inviteLoading ? (
+        <p className="classroom-invite-loading">Loading link…</p>
+      ) : inviteLink ? (
+        <div className="classroom-invite-rows">
+          <div className="classroom-invite-row">
+            <label htmlFor="classroom-guest-link">Invite link</label>
+            <div>
+              <input id="classroom-guest-link" readOnly value={inviteLink} />
+              <button onClick={() => void copyInviteLink()} type="button">
+                {inviteCopied ? "Copied ✓" : "Copy"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {inviteError && <p className="classroom-invite-error" role="alert">{inviteError}</p>}
+    </section>
+  );
+
   return (
     <section className="classroom-page">
       {isPhone && isPhonePortrait && (
@@ -3567,7 +3816,7 @@ function RoomTestControls({
         <button className="classroom-record-pill" disabled title="Coming soon" type="button">
           <i /> REC
         </button>
-        <div className="classroom-host-menu" ref={hostControlsRef}>
+        <div className="classroom-host-menu" ref={isPhone ? null : hostControlsRef}>
           <button
             aria-expanded={hostControlsOpen}
             aria-haspopup="dialog"
@@ -3580,85 +3829,9 @@ function RoomTestControls({
           >
             <Crown aria-hidden="true" size={17} />
           </button>
-          {hostControlsOpen && isHostClassRole && (
-            <section aria-label="Host controls" className="classroom-host-popup" role="dialog">
-              <header>
-                <strong>Host controls</strong>
-                <button
-                  aria-label="Close host controls"
-                  className="classroom-host-close"
-                  onClick={() => setHostControlsOpen(false)}
-                  type="button"
-                >
-                  <X aria-hidden="true" size={16} />
-                </button>
-              </header>
-              <div className="classroom-host-section">
-                <span className="classroom-section-label">EVERYONE</span>
-                {hostControlsLoading ? (
-                  <div aria-label="Loading permissions" className="classroom-host-skeleton">
-                    {permissionKeys.map((key) => <i key={key} />)}
-                  </div>
-                ) : permissionKeys.map((key) => (
-                  <button 
-                    aria-checked={defaultPermissions[key]}
-                    className="classroom-permission-toggle"
-                    disabled={pendingHostOperations.has(`everyone:${key}`) || hostControlsLoading}
-                    key={key}
-                    onClick={() => void toggleEveryonePermission(key)}
-                    role="switch"
-                    type="button"
-                  >
-                    <span>{permissionLabels[key]}</span>
-                    <i className={defaultPermissions[key] ? "enabled" : ""} />
-                  </button>
-                ))}
-              </div>
-              <div className="classroom-observer-link">
-                <label htmlFor="classroom-observer-link">Observer link</label>
-                {observerLinkLoading ? (
-                  <span className="classroom-host-loading">Loading link…</span>
-                ) : observerLink ? (
-                  <div>
-                    <input id="classroom-observer-link" readOnly value={observerLink} />
-                    <button onClick={() => void copyObserverLink()} type="button">
-                      {observerLinkCopied ? "Copied ✓" : "Copy"}
-                    </button>
-                  </div>
-                ) : null}
-                {observerLinkError && <p role="alert">{observerLinkError}</p>}
-              </div>
-              <button
-                aria-checked={leadingState.active}
-                className="classroom-permission-toggle classroom-leading-toggle"
-                disabled={!leadingState.available}
-                onClick={() => leadingControl.toggle()}
-                role="switch"
-                title={
-                  leadingState.available
-                    ? "Students follow your board view: tab, zoom and scroll"
-                    : "Available on the board, when you're not spying on a breakout room"
-                }
-                type="button"
-              >
-                <span>
-                  Leading Mode
-                  <small>
-                    {!leadingState.active
-                      ? "Students follow your board view"
-                      : leadingState.byMe
-                        ? "On: students follow your view"
-                        : `On: ${leadingState.leaderName ?? "another tutor"} is leading`}
-                  </small>
-                </span>
-                <i className={leadingState.active ? "enabled" : ""} />
-              </button>
-              {hostControlsError && <p className="classroom-host-error" role="alert">{hostControlsError}</p>}
-              {participantsLoadError && <p className="classroom-host-error" role="alert">{participantsLoadError}</p>}
-            </section>
-          )}
+          {hostControlsOpen && isHostClassRole && !isPhone && hostControlsPopup}
         </div>
-        <div className="classroom-timer-menu" ref={timerMenuRef}>
+        <div className="classroom-timer-menu" ref={isPhone ? null : timerMenuRef}>
           <button
             aria-expanded={timerMenuOpen}
             aria-haspopup="dialog"
@@ -3671,119 +3844,10 @@ function RoomTestControls({
             <Clock3 aria-hidden="true" size={17} />
             {timer && <i aria-hidden="true" />}
           </button>
-          {timerMenuOpen && (
-            <section aria-label="Class timer" className="classroom-timer-popup" role="dialog">
-              {timer && (
-                <div className="classroom-timer-card">
-                  <div>
-                    <strong>{timer.label}</strong>
-                    <span>{formatTimerDisplay(timerSeconds)}</span>
-                  </div>
-                  {isHostClassRole && (
-                    <button disabled={timerBusy} onClick={() => void stopTimer()} type="button">
-                      Stop
-                    </button>
-                  )}
-                </div>
-              )}
-              {isHostClassRole ? (
-                <>
-                  <span className="classroom-timer-section-label">QUICK DURATIONS</span>
-                  <div className="classroom-timer-quick-durations">
-                    {[15, 30, 60].map((minutes) => (
-                      <button
-                        disabled={timerBusy}
-                        key={minutes}
-                        onClick={() => void startTimer({ mode: "countdown", durationMinutes: minutes })}
-                        type="button"
-                      >
-                        {minutes === 60 ? "1 HOUR" : `${minutes} MIN`}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="classroom-timer-divider" />
-                  <button
-                    aria-expanded={timerPanel === "end-time"}
-                    className="classroom-timer-option"
-                    onClick={() => setTimerPanel((current) => current === "end-time" ? null : "end-time")}
-                    type="button"
-                  >
-                    <Clock3 aria-hidden="true" size={16} />
-                    <span>Set End Time</span>
-                  </button>
-                  {timerPanel === "end-time" && (
-                    <form
-                      className="classroom-timer-input-row"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void startTimer({ mode: "countdown", endTime: timerEndTimeInput });
-                      }}
-                    >
-                      <input
-                        aria-label="Timer end time"
-                        onChange={(event) => setTimerEndTimeInput(event.target.value)}
-                        required
-                        type="time"
-                        value={timerEndTimeInput}
-                      />
-                      <button className="classroom-timer-start-button" disabled={timerBusy} type="submit">
-                        Start
-                      </button>
-                    </form>
-                  )}
-                  <button
-                    aria-expanded={timerPanel === "custom"}
-                    className="classroom-timer-option"
-                    onClick={() => setTimerPanel((current) => current === "custom" ? null : "custom")}
-                    type="button"
-                  >
-                    <Settings aria-hidden="true" size={16} />
-                    <span>Set Custom Time</span>
-                  </button>
-                  {timerPanel === "custom" && (
-                    <form
-                      className="classroom-timer-input-row"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const durationMinutes = Number(timerCustomMinutes);
-                        if (Number.isInteger(durationMinutes) && durationMinutes >= 1 && durationMinutes <= 600) {
-                          void startTimer({ mode: "countdown", durationMinutes });
-                        }
-                      }}
-                    >
-                      <input
-                        aria-label="Custom timer minutes"
-                        inputMode="numeric"
-                        max="600"
-                        min="1"
-                        onChange={(event) => setTimerCustomMinutes(event.target.value)}
-                        required
-                        type="number"
-                        value={timerCustomMinutes}
-                      />
-                      <button className="classroom-timer-start-button" disabled={timerBusy} type="submit">
-                        Start
-                      </button>
-                    </form>
-                  )}
-                  <button
-                    className="classroom-timer-option"
-                    disabled={timerBusy}
-                    onClick={() => void startTimer({ mode: "stopwatch" })}
-                    type="button"
-                  >
-                    <Play aria-hidden="true" size={16} />
-                    <span>Stopwatch</span>
-                  </button>
-                </>
-              ) : !timer ? (
-                <p className="classroom-timer-empty">No timer is running.</p>
-              ) : null}
-            </section>
-          )}
+          {timerMenuOpen && !isPhone && timerPopup}
         </div>
         {isHostClassRole && (
-          <div className="classroom-invite-menu" ref={inviteMenuRef}>
+          <div className="classroom-invite-menu" ref={isPhone ? null : inviteMenuRef}>
             <button
               aria-expanded={inviteMenuOpen}
               aria-haspopup="dialog"
@@ -3793,44 +3857,10 @@ function RoomTestControls({
             >
               Invite others
             </button>
-            {inviteMenuOpen && (
-              <section aria-label="Invite others" className="classroom-invite-popup" role="dialog">
-                <header>
-                  <strong>Invite others</strong>
-                  <button
-                    aria-label="Close invite links"
-                    className="classroom-invite-close"
-                    onClick={() => setInviteMenuOpen(false)}
-                    type="button"
-                  >
-                    <X aria-hidden="true" size={16} />
-                  </button>
-                </header>
-                {inviteLoading ? (
-                  <p className="classroom-invite-loading">Loading link…</p>
-                ) : inviteLink ? (
-                  <div className="classroom-invite-rows">
-                    <div className="classroom-invite-row">
-                      <label htmlFor="classroom-guest-link">Invite link</label>
-                      <div>
-                        <input
-                          id="classroom-guest-link"
-                          readOnly
-                          value={inviteLink}
-                        />
-                        <button onClick={() => void copyInviteLink()} type="button">
-                          {inviteCopied ? "Copied ✓" : "Copy"}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
-                {inviteError && <p className="classroom-invite-error" role="alert">{inviteError}</p>}
-              </section>
-            )}
+            {inviteMenuOpen && !isPhone && invitePopup}
           </div>
         )}
-        <div className="room-leave-menu classroom-leave-menu" ref={menuRef}>
+        {!isPhone && <div className="room-leave-menu classroom-leave-menu" ref={menuRef}>
           <button
             aria-expanded={menuOpen}
             aria-haspopup="menu"
@@ -3862,7 +3892,7 @@ function RoomTestControls({
               )}
             </div>
           )}
-        </div>
+        </div>}
       </header>
 
       <input
@@ -3958,6 +3988,54 @@ function RoomTestControls({
           </section>
         </div>
       )}
+
+      {isPhone && (
+        <div className="classroom-phone-top-right">
+          {timer && (
+            <span className={`classroom-phone-timer${timer.mode === "countdown" && timerSeconds <= 60 ? " urgent" : ""}`}>
+              <Clock3 aria-hidden="true" size={14} />
+              <span>{formatTimerDisplay(timerSeconds)}</span>
+            </span>
+          )}
+          <div className="room-leave-menu classroom-leave-menu phone-leave-menu" ref={menuRef}>
+            <button
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              aria-label="Leave class"
+              className="phone-leave-trigger"
+              disabled={leaving}
+              onClick={() => {
+                setPhoneMenuOpen(false);
+                setMenuOpen((open) => !open);
+              }}
+              type="button"
+            >
+              <LogOut aria-hidden="true" size={19} />
+            </button>
+            {menuOpen && (
+              <div className="room-leave-dropdown" role="menu">
+                <button onClick={() => void leave()} role="menuitem" type="button">Leave session</button>
+                {isHostClassRole && (
+                  <button
+                    className="room-end-menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setConfirmEnding(true);
+                    }}
+                    role="menuitem"
+                    type="button"
+                  >
+                    End session for all
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      {isPhone && hostControlsOpen && isHostClassRole && createPortal(hostControlsPopup, document.body)}
+      {isPhone && timerMenuOpen && createPortal(timerPopup, document.body)}
+      {isPhone && inviteMenuOpen && isHostClassRole && createPortal(invitePopup, document.body)}
 
       {timerToast && (
         <div aria-live="assertive" className="classroom-timer-toast" role="status">
@@ -4943,115 +5021,172 @@ function RoomTestControls({
               <Plus aria-hidden="true" size={17} />
             </button>
           )}
-          <button aria-label="Settings" disabled title="Coming soon" type="button"><Settings aria-hidden="true" size={17} /></button>
-          <button
-            aria-label={isScreenShareEnabled ? "Stop sharing screen" : "Share screen"}
-            className={isScreenShareEnabled ? "selected" : ""}
-            disabled={!canUseScreenShare || screenSharePending}
-            onClick={() => void toggleScreenShare()}
-            title={
-              !canPublish
-                ? "Observers cannot share"
-                : !myPermissions.screenShare
-                  ? "Your tutor has turned this off"
-                : screenSharePending
-                  ? "Waiting for screen selection"
-                  : isScreenShareEnabled
-                    ? "Stop sharing screen"
-                    : "Share screen"
-            }
-            type="button"
-          >
-            <MonitorUp aria-hidden="true" size={17} />
-          </button>
-          <button aria-label={isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on"} className={isMicrophoneEnabled ? "" : "control-off"} disabled={!canUseMicrophone} onClick={() => void toggleMicrophone()} title={!canPublish ? "Observers cannot publish" : !myPermissions.microphone ? "Your tutor has turned this off" : (isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on")} type="button">
-            {isMicrophoneEnabled ? <Mic aria-hidden="true" size={17} /> : <MicOff aria-hidden="true" size={17} />}
-          </button>
-          <button aria-label={isCameraEnabled ? "Turn camera off" : "Turn camera on"} className={isCameraEnabled ? "" : "control-off"} disabled={!canUseCamera} onClick={() => void toggleCamera()} title={!canPublish ? "Observers cannot publish" : !myPermissions.camera ? "Your tutor has turned this off" : (isCameraEnabled ? "Turn camera off" : "Turn camera on")} type="button">
-            {isCameraEnabled ? <Video aria-hidden="true" size={17} /> : <CameraOff aria-hidden="true" size={17} />}
-          </button>
-          <button
-            aria-label={myHandRaised ? "Lower hand" : "Raise hand"}
-            aria-pressed={myHandRaised}
-            className={myHandRaised ? "selected" : ""}
-            disabled={!canUseHand}
-            onClick={() => void toggleRaisedHand()}
-            title={
-              classRole === "observer"
-                ? "Observers cannot raise a hand"
-                : !myPermissions.raiseHand && !myHandRaised
-                  ? "Your tutor has turned this off"
-                  : myHandRaised ? "Lower hand" : "Raise hand"
-            }
-            type="button"
-          >
-            <Hand aria-hidden="true" size={17} />
-          </button>
-          <button
-            aria-expanded={reactionPopoverOpen}
-            aria-label="Reactions"
-            className={reactionPopoverOpen ? "selected" : ""}
-            disabled={!canUseReactions}
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect();
-              const picker = reactionPopoverRef.current?.getBoundingClientRect();
-              const pickerWidth = picker?.width ?? 254;
-              const pickerHeight = picker?.height ?? 50;
-              const center = rect.left + rect.width / 2;
-              const left = Math.max(
-                8,
-                Math.min(window.innerWidth - pickerWidth - 8, center - pickerWidth / 2),
-              );
-              setReactionAnchor({
-                top: isPhone ? rect.top - pickerHeight - 14 : rect.top + rect.height / 2,
-                right: window.innerWidth - rect.left + 10,
-                left,
-              });
-              setReactionPopoverOpen((open) => !open);
-            }}
-            onPointerDown={(event) => event.stopPropagation()}
-            ref={reactionButtonRef}
-            title={
-              classRole === "observer"
-                ? "Observers cannot send reactions"
-                : !myPermissions.reactions
-                  ? "Your tutor has turned this off"
-                  : "Reactions"
-            }
-            type="button"
-          >
-            <Smile aria-hidden="true" size={17} />
-          </button>
+          {!isPhone && <button aria-label="Settings" disabled title="Coming soon" type="button"><Settings aria-hidden="true" size={17} /></button>}
+          {(!isPhone || canUseScreenShare) && (
+            <button
+              aria-label={isScreenShareEnabled ? "Stop sharing screen" : "Share screen"}
+              className={isScreenShareEnabled ? "selected" : ""}
+              disabled={!canUseScreenShare || screenSharePending}
+              onClick={() => void toggleScreenShare()}
+              title={
+                !canPublish
+                  ? "Observers cannot share"
+                  : !myPermissions.screenShare
+                    ? "Your tutor has turned this off"
+                    : screenSharePending
+                      ? "Waiting for screen selection"
+                      : isScreenShareEnabled
+                        ? "Stop sharing screen"
+                        : "Share screen"
+              }
+              type="button"
+            >
+              <MonitorUp aria-hidden="true" size={17} />
+            </button>
+          )}
+          {(!isPhone || canUseMicrophone) && (
+            <button aria-label={isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on"} className={isMicrophoneEnabled ? "" : "control-off"} disabled={!canUseMicrophone} onClick={() => void toggleMicrophone()} title={!canPublish ? "Observers cannot publish" : !myPermissions.microphone ? "Your tutor has turned this off" : (isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on")} type="button">
+              {isMicrophoneEnabled ? <Mic aria-hidden="true" size={17} /> : <MicOff aria-hidden="true" size={17} />}
+            </button>
+          )}
+          {(!isPhone || canUseCamera) && (
+            <button aria-label={isCameraEnabled ? "Turn camera off" : "Turn camera on"} className={isCameraEnabled ? "" : "control-off"} disabled={!canUseCamera} onClick={() => void toggleCamera()} title={!canPublish ? "Observers cannot publish" : !myPermissions.camera ? "Your tutor has turned this off" : (isCameraEnabled ? "Turn camera off" : "Turn camera on")} type="button">
+              {isCameraEnabled ? <Video aria-hidden="true" size={17} /> : <CameraOff aria-hidden="true" size={17} />}
+            </button>
+          )}
+          {(!isPhone || canUseHand) && (
+            <button
+              aria-label={myHandRaised ? "Lower hand" : "Raise hand"}
+              aria-pressed={myHandRaised}
+              className={myHandRaised ? "selected" : ""}
+              disabled={!canUseHand}
+              onClick={() => void toggleRaisedHand()}
+              title={
+                classRole === "observer"
+                  ? "Observers cannot raise a hand"
+                  : !myPermissions.raiseHand && !myHandRaised
+                    ? "Your tutor has turned this off"
+                    : myHandRaised ? "Lower hand" : "Raise hand"
+              }
+              type="button"
+            >
+              <Hand aria-hidden="true" size={17} />
+            </button>
+          )}
+          {(!isPhone || canUseReactions) && (
+            <button
+              aria-expanded={reactionPopoverOpen}
+              aria-label="Reactions"
+              className={reactionPopoverOpen ? "selected" : ""}
+              disabled={!canUseReactions}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const picker = reactionPopoverRef.current?.getBoundingClientRect();
+                const pickerWidth = picker?.width ?? 254;
+                const pickerHeight = picker?.height ?? 50;
+                const center = rect.left + rect.width / 2;
+                const left = Math.max(
+                  8,
+                  Math.min(window.innerWidth - pickerWidth - 8, center - pickerWidth / 2),
+                );
+                setReactionAnchor({
+                  top: isPhone ? rect.top - pickerHeight - 14 : rect.top + rect.height / 2,
+                  right: window.innerWidth - rect.left + 10,
+                  left,
+                });
+                setReactionPopoverOpen((open) => !open);
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+              ref={reactionButtonRef}
+              title={
+                classRole === "observer"
+                  ? "Observers cannot send reactions"
+                  : !myPermissions.reactions
+                    ? "Your tutor has turned this off"
+                    : "Reactions"
+              }
+              type="button"
+            >
+              <Smile aria-hidden="true" size={17} />
+            </button>
+          )}
           <button aria-label={peopleOpen ? "Close people panel" : "Open people panel"} className={peopleOpen ? "selected" : ""} onClick={() => {
             setChatOpen(false);
             setPeopleOpen((open) => !open);
           }} title="People" type="button">
             <UsersRound aria-hidden="true" size={17} />
           </button>
-          <button
-            aria-label={chatOpen ? "Close chat panel" : "Open chat panel"}
-            className={chatOpen ? "selected" : ""}
-            onClick={() => {
-              if (isViewingSpyRoom) return;
-              const opening = !chatOpen;
-              setChatOpen(opening);
-              setPhoneMenuOpen(false);
-              setReactionPopoverOpen(false);
-              setPeopleOpen(false);
-              if (opening) setBreakoutPanelOpen(false);
-              if (opening) setChatUnread(0);
-            }}
-            disabled={isViewingSpyRoom || classRole === "observer"}
-            title="Chat"
-            type="button"
-          >
-            <MessageCircle aria-hidden="true" size={17} />
-            {chatUnread > 0 && !chatOpen && (
-              <span aria-label={`${chatUnread} unread messages`} className="classroom-chat-unread">
-                {chatUnread > 99 ? "99+" : chatUnread}
-              </span>
-            )}
-          </button>
+          {(!isPhone || (!isViewingSpyRoom && classRole !== "observer")) && (
+            <button
+              aria-label={chatOpen ? "Close chat panel" : "Open chat panel"}
+              className={chatOpen ? "selected" : ""}
+              onClick={() => {
+                if (isViewingSpyRoom) return;
+                const opening = !chatOpen;
+                setChatOpen(opening);
+                setPhoneMenuOpen(false);
+                setReactionPopoverOpen(false);
+                setPeopleOpen(false);
+                if (opening) setBreakoutPanelOpen(false);
+                if (opening) setChatUnread(0);
+              }}
+              disabled={isViewingSpyRoom || classRole === "observer"}
+              title="Chat"
+              type="button"
+            >
+              <MessageCircle aria-hidden="true" size={17} />
+              {chatUnread > 0 && !chatOpen && (
+                <span aria-label={`${chatUnread} unread messages`} className="classroom-chat-unread">
+                  {chatUnread > 99 ? "99+" : chatUnread}
+                </span>
+              )}
+            </button>
+          )}
+          {isPhone && isHostClassRole && (
+            <div className="classroom-host-menu phone-control-menu" ref={hostControlsRef}>
+              <button
+                aria-expanded={hostControlsOpen}
+                aria-haspopup="dialog"
+                aria-label="Host controls"
+                className="classroom-phone-control-trigger"
+                onClick={() => void toggleHostControls()}
+                title="Host controls"
+                type="button"
+              >
+                <Crown aria-hidden="true" size={17} />
+              </button>
+            </div>
+          )}
+          {isPhone && isHostClassRole && (
+            <div className="classroom-timer-menu phone-control-menu" ref={timerMenuRef}>
+              <button
+                aria-expanded={timerMenuOpen}
+                aria-haspopup="dialog"
+                aria-label="Class timer controls"
+                className={`classroom-phone-control-trigger${timer ? " timer-running" : ""}`}
+                onClick={() => setTimerMenuOpen((open) => !open)}
+                title={timer ? `Timer: ${formatTimerDisplay(timerSeconds)}` : "Class timer"}
+                type="button"
+              >
+                <Clock3 aria-hidden="true" size={17} />
+              </button>
+            </div>
+          )}
+          {isPhone && isHostClassRole && (
+            <div className="classroom-invite-menu phone-control-menu" ref={inviteMenuRef}>
+              <button
+                aria-expanded={inviteMenuOpen}
+                aria-haspopup="dialog"
+                aria-label="Invite others"
+                className="classroom-phone-control-trigger"
+                onClick={() => void openInviteMenu()}
+                title="Invite others"
+                type="button"
+              >
+                <Plus aria-hidden="true" size={18} />
+              </button>
+            </div>
+          )}
         </nav>
           </div>
           {reactionPopoverOpen && (
