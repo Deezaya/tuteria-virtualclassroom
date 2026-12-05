@@ -8,7 +8,7 @@ import { findLeaderView, readPresence } from "./sync/presence";
 import type { BoardPair } from "./sync/useBoardPair";
 import { TabBar } from "./ui/TabBar";
 import { Toolbar } from "./ui/Toolbar";
-import { ImportCard, useBoardImport } from "./ui/useBoardImport";
+import { ImportCard, isPdfFile, useBoardImport } from "./ui/useBoardImport";
 
 /** How often this person's cursor position is shared. */
 const CURSOR_SEND_MS = 100;
@@ -59,6 +59,12 @@ type BoardSurfaceProps = {
   offerLead: boolean;
   /** Fires when view links for stored images arrive, to redraw. */
   subscribeUrls(listener: () => void): () => void;
+  onResourceActionsReady?(actions: BoardResourceActions | null): void;
+};
+
+export type BoardResourceActions = {
+  addPage(): void;
+  importFile(file: File): void;
 };
 
 /** The board on screen: canvas, toolbar, tabs and file uploads. */
@@ -72,6 +78,7 @@ export function BoardSurface({
   leading,
   offerLead,
   subscribeUrls,
+  onResourceActionsReady,
 }: BoardSurfaceProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -88,6 +95,21 @@ export function BoardSurface({
   isLeaderRef.current = isLeader;
   const { getProvider, subscribeAwareness, subscribeDetach } = pair;
   const importer = useBoardImport(engine, assets, setNotice);
+  useEffect(() => {
+    if (!engine) {
+      onResourceActionsReady?.(null);
+      return;
+    }
+
+    onResourceActionsReady?.({
+      addPage: () => engine.addTab(),
+      importFile: (file) => {
+        if (isPdfFile(file)) void importer.addPdf(file);
+        else void importer.addImage(file);
+      },
+    });
+    return () => onResourceActionsReady?.(null);
+  }, [engine, importer.addImage, importer.addPdf, onResourceActionsReady]);
   // A PDF dropped on the board is added straight away.
   const addPdfRef = useRef(importer.addPdf);
   addPdfRef.current = importer.addPdf;
