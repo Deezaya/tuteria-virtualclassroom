@@ -26,10 +26,16 @@ import {
 import {
   Camera,
   CameraOff,
+  BookOpen,
+  Calculator,
   ChevronDown,
+  ClipboardList,
   Eye,
   EyeOff,
+  FileText,
+  Globe,
   Grid2X2,
+  Image,
   List,
   LogOut,
   Maximize,
@@ -40,12 +46,14 @@ import {
   MonitorUp,
   MoreVertical,
   Paperclip,
+  PencilLine,
   Play,
   Plus,
   PanelRight,
   PictureInPicture2,
   Search,
   Send,
+  Ruler,
   ChevronRight,
   Settings,
   Smile,
@@ -54,6 +62,7 @@ import {
   Crown,
   UsersRound,
   Video,
+  TrendingUp,
   Volume2,
   X,
   Wifi,
@@ -138,6 +147,7 @@ import { clearGuestToken } from "./api/guestToken";
 import { connectTicketedEventSource } from "./api/ticketedEventSource";
 import { useAuth } from "./auth/AuthProvider";
 import { leadingControl } from "./board/leadingControl";
+import type { BoardResourceActions } from "./board/BoardSurface";
 
 /** The whiteboard, downloaded only when a classroom opens. */
 const Whiteboard = lazy(() => import("./board/TuteriaWhiteboard"));
@@ -173,6 +183,29 @@ function Logo() {
       </span>
       <span>tuteria</span>
     </span>
+  );
+}
+
+function ResourcePlaceholder({
+  icon,
+  title,
+  description,
+  status = "Coming soon",
+}: {
+  icon: ReactNode;
+  title: string;
+  description: string;
+  status?: string;
+}) {
+  return (
+    <button className="classroom-resource-card" disabled title={status} type="button">
+      <span className="classroom-resource-icon">{icon}</span>
+      <span className="classroom-resource-copy">
+        <strong>{title}</strong>
+        <small>{description}</small>
+      </span>
+      <span className="classroom-resource-status">{status}</span>
+    </button>
   );
 }
 
@@ -1696,6 +1729,14 @@ function RoomTestControls({
   const [phoneVideoCollapsed, setPhoneVideoCollapsed] = useState(false);
   const [phoneVideoOffset, setPhoneVideoOffset] = useState({ x: 0, y: 0 });
   const phoneVideoDragRef = useRef<PhoneVideoDrag | null>(null);
+  const [addToClassOpen, setAddToClassOpen] = useState(false);
+  const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [boardActions, setBoardActions] = useState<BoardResourceActions | null>(null);
+  const resourceFileInputRef = useRef<HTMLInputElement>(null);
+  const registerBoardActions = useCallback(
+    (actions: BoardResourceActions | null) => setBoardActions(actions),
+    [],
+  );
   const [layout, setLayout] = useState<"grid" | "sidebar" | "floating">("grid");
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -2692,6 +2733,17 @@ function RoomTestControls({
     const list = chatListRef.current;
     if (list) list.scrollTop = list.scrollHeight;
   }, [chatMessages, chatOpen]);
+
+  useEffect(() => {
+    if (!addToClassOpen && !resourcesOpen) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setAddToClassOpen(false);
+      setResourcesOpen(false);
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [addToClassOpen, resourcesOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -3744,9 +3796,19 @@ function RoomTestControls({
             {currentBreakoutRoom.name} board
           </button>
         )}
-        <button className="classroom-topbar-icon" disabled title="Coming soon" type="button">
-          <Plus aria-hidden="true" size={18} />
-        </button>
+        {isHostClassRole && (
+          <button
+            aria-expanded={addToClassOpen}
+            aria-haspopup="dialog"
+            aria-label="Add to class"
+            className="classroom-topbar-icon classroom-add-topbar-trigger"
+            onClick={() => setAddToClassOpen(true)}
+            title="Add to class"
+            type="button"
+          >
+            <Plus aria-hidden="true" size={18} />
+          </button>
+        )}
         {stateLabel !== "connected" && (
           <span className="classroom-connection-state">{stateLabel}</span>
         )}
@@ -3832,6 +3894,100 @@ function RoomTestControls({
           )}
         </div>}
       </header>
+
+      <input
+        accept="application/pdf,image/jpeg,image/png,image/webp,image/gif"
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) boardActions?.importFile(file);
+        }}
+        ref={resourceFileInputRef}
+        tabIndex={-1}
+        type="file"
+      />
+
+      {isHostClassRole && addToClassOpen && (
+        <div
+          className="classroom-add-overlay"
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) setAddToClassOpen(false);
+          }}
+        >
+          <section
+            aria-labelledby="classroom-add-title"
+            aria-modal="true"
+            className="classroom-add-dialog"
+            onPointerDown={(event) => event.stopPropagation()}
+            role="dialog"
+          >
+            <header>
+              <div>
+                <span className="classroom-add-eyebrow">ADD TO CLASS</span>
+                <h2 id="classroom-add-title">What would you like to open?</h2>
+              </div>
+              <button
+                aria-label="Close Add to class"
+                className="classroom-add-close"
+                onClick={() => setAddToClassOpen(false)}
+                type="button"
+              >
+                <X aria-hidden="true" size={18} />
+              </button>
+            </header>
+            <div className="classroom-add-options">
+              <button
+                className="classroom-add-option"
+                disabled={!boardActions}
+                onClick={() => {
+                  boardActions?.addPage();
+                  setAddToClassOpen(false);
+                }}
+                type="button"
+              >
+                <span className="classroom-add-icon"><PencilLine aria-hidden="true" size={19} /></span>
+                <span className="classroom-add-copy">
+                  <strong>New whiteboard</strong>
+                  <small>Add a persistent board</small>
+                </span>
+                <ChevronRight aria-hidden="true" size={18} />
+              </button>
+              <button
+                className="classroom-add-option"
+                disabled={!boardActions}
+                onClick={() => {
+                  setAddToClassOpen(false);
+                  resourceFileInputRef.current?.click();
+                }}
+                type="button"
+              >
+                <span className="classroom-add-icon"><FileText aria-hidden="true" size={19} /></span>
+                <span className="classroom-add-copy">
+                  <strong>Import document</strong>
+                  <small>PDF or image</small>
+                </span>
+                <ChevronRight aria-hidden="true" size={18} />
+              </button>
+              <button
+                className="classroom-add-option"
+                onClick={() => {
+                  setAddToClassOpen(false);
+                  setResourcesOpen(true);
+                }}
+                type="button"
+              >
+                <span className="classroom-add-icon"><BookOpen aria-hidden="true" size={19} /></span>
+                <span className="classroom-add-copy">
+                  <strong>Resource tab</strong>
+                  <small>Apps, documents and links</small>
+                </span>
+                <ChevronRight aria-hidden="true" size={18} />
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {isPhone && (
         <div className="classroom-phone-top-right">
@@ -4146,6 +4302,7 @@ function RoomTestControls({
                 canUpload={canEditBoard && (isHostClassRole || myPermissions.fileUploads)}
                 classRole={classRole}
                 displayName={localParticipant.name || localParticipant.identity}
+                onResourceActionsReady={registerBoardActions}
                 roomId={boardRoomId}
                 sessionId={sessionId}
                 spyMode={isViewingSpyRoom}
@@ -4682,6 +4839,96 @@ function RoomTestControls({
           )}
         </aside>
 
+        {isHostClassRole && resourcesOpen && (
+          <aside aria-label="Resources" className="classroom-resources-panel">
+            <header className="classroom-resources-heading">
+              <div>
+                <h2>Resources</h2>
+                <p>Apps, documents and links for this class.</p>
+              </div>
+              <button
+                aria-label="Close Resources"
+                className="classroom-resources-close"
+                onClick={() => setResourcesOpen(false)}
+                type="button"
+              >
+                <X aria-hidden="true" size={18} />
+              </button>
+            </header>
+            <div className="classroom-resources-scroll">
+              <section className="classroom-resource-section">
+                <h3>APPS</h3>
+                <ResourcePlaceholder
+                  description="Works in degrees"
+                  icon={<Calculator aria-hidden="true" size={18} />}
+                  title="Scientific calculator"
+                />
+                <ResourcePlaceholder
+                  description="Plot functions and data"
+                  icon={<TrendingUp aria-hidden="true" size={18} />}
+                  title="Graphing · Desmos"
+                />
+                <ResourcePlaceholder
+                  description="Ruler, protractor and compass"
+                  icon={<Ruler aria-hidden="true" size={18} />}
+                  title="GeoGebra geometry"
+                />
+              </section>
+              <section className="classroom-resource-section">
+                <h3>DOCUMENTS</h3>
+                <p className="classroom-resource-empty">
+                  No files in the Library yet. Files added there show up here.
+                </p>
+              </section>
+              <section className="classroom-resource-section">
+                <h3>LINKS</h3>
+                <div className="classroom-resource-link-row">
+                  <input aria-label="Paste a link" disabled placeholder="Paste a link, e.g. https://www..." />
+                  <button disabled title="Coming soon" type="button">Apply</button>
+                </div>
+                <p className="classroom-resource-note">Coming soon · YouTube links play in a shared video window.</p>
+              </section>
+              <section className="classroom-resource-section">
+                <h3>BROWSER</h3>
+                <ResourcePlaceholder
+                  description="Browse any site together inside the class."
+                  icon={<Globe aria-hidden="true" size={18} />}
+                  status="Coming later"
+                  title="Remote browser"
+                />
+              </section>
+              <section className="classroom-resource-section">
+                <h3>AI ASSISTANT</h3>
+                <ResourcePlaceholder
+                  description="Lesson notes, worksheets, summaries"
+                  icon={<FileText aria-hidden="true" size={18} />}
+                  title="Learning resource"
+                />
+                <ResourcePlaceholder
+                  description="Questions with answers"
+                  icon={<ClipboardList aria-hidden="true" size={18} />}
+                  title="Quiz"
+                />
+                <ResourcePlaceholder
+                  description="Diagrams and illustrations"
+                  icon={<Image aria-hidden="true" size={18} />}
+                  title="Image"
+                />
+                <p className="classroom-resource-note">
+                  Coming soon · Uses your organisation’s AI access. No personal account needed.
+                </p>
+              </section>
+              <section className="classroom-resource-section">
+                <h3>QUIZZES</h3>
+                <button className="classroom-resource-new-quiz" disabled title="Coming soon" type="button">
+                  New quiz
+                  <span>Coming soon</span>
+                </button>
+              </section>
+            </div>
+          </aside>
+        )}
+
         {isPhone && floatingReactions.length > 0 && (
           <div aria-hidden="true" className="classroom-phone-reactions">
             {floatingReactions.map((reaction) => (
@@ -4759,6 +5006,21 @@ function RoomTestControls({
         )}
 
         <nav aria-label="Classroom tools" className="classroom-action-bar">
+          {isPhone && isHostClassRole && (
+            <button
+              aria-expanded={addToClassOpen}
+              aria-haspopup="dialog"
+              aria-label="Add to class"
+              onClick={() => {
+                setPhoneMenuOpen(false);
+                setAddToClassOpen(true);
+              }}
+              title="Add to class"
+              type="button"
+            >
+              <Plus aria-hidden="true" size={17} />
+            </button>
+          )}
           {!isPhone && <button aria-label="Settings" disabled title="Coming soon" type="button"><Settings aria-hidden="true" size={17} /></button>}
           {(!isPhone || canUseScreenShare) && (
             <button

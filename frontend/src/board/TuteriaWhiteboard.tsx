@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
-import { BoardSurface } from "./BoardSurface";
+import { BoardSurface, type BoardResourceActions } from "./BoardSurface";
 import type { BoardModel } from "./model/BoardModel";
 import type { Leading } from "./model/schema";
 import { createAssetService } from "./sync/assetService";
@@ -8,6 +8,10 @@ import type { BoardProps } from "./types";
 import "./board.css";
 
 const noSubscribe = () => () => undefined;
+
+type TuteriaWhiteboardProps = BoardProps & {
+  onResourceActionsReady?(actions: BoardResourceActions | null): void;
+};
 
 /** Leading Mode as stored in the board's locked layer. */
 function useLeading(model: BoardModel | null): Leading | null {
@@ -27,7 +31,8 @@ export default function TuteriaWhiteboard({
   sessionId,
   roomId,
   spyMode,
-}: BoardProps) {
+  onResourceActionsReady,
+}: TuteriaWhiteboardProps) {
   const isHost = classRole === "admin" || classRole === "tutor";
   const editable = canEdit && !spyMode;
   const urlListeners = useRef(new Set<() => void>());
@@ -63,6 +68,7 @@ export default function TuteriaWhiteboard({
       displayName={displayName}
       isHost={isHost}
       leading={leading}
+      onResourceActionsReady={onResourceActionsReady}
       offerLead={isHost && !spyMode}
       pair={pair}
       subscribeUrls={subscribeUrls}
