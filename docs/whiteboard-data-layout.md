@@ -294,6 +294,8 @@ A board has one or more tabs (pages). The list is the locked layer's `tabs` map:
 |---|---|---|
 | `name` | string | Up to 40 characters |
 | `z` | string | Fractional index: the tab order |
+| `kind` | string, optional | Missing or `"board"` for whiteboard/PDF tabs; `"app"` for an app tab |
+| `app` | string, optional | App identifier when `kind` is `"app"`; currently `"calculator"` |
 | `pdfId` | string, optional | Set on tabs made by "each page on its own tab" |
 | `createdBy`, `createdAt` | | As for items |
 
@@ -304,6 +306,9 @@ A board has one or more tabs (pages). The list is the locked layer's `tabs` map:
 - Tutors and admins add ("+" → Blank whiteboard page), rename (double-click) and delete (x) tabs. The last tab can't be
   deleted. Everyone else can switch tabs, except while following in Leading Mode.
 - Each person's tab and camera are their own (not saved). The camera is remembered per tab.
+- App tabs use the same locked `tabs` map and host-only write permission as board tabs. The Calculator
+  tab stores only its kind and app identifier; expressions, results and history stay local in each
+  browser and are not synchronized.
 
 ## Leading Mode
 

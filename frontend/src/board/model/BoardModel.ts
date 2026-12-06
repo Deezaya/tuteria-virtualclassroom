@@ -180,7 +180,7 @@ export class BoardModel {
       this.sortedTabs =
         tabs.length > 0
           ? tabs.sort(compareTabs)
-          : [{ id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", pdfId: null }];
+        : [{ id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", kind: "board", app: null, pdfId: null }];
     }
     return this.sortedTabs;
   }
@@ -231,7 +231,7 @@ export class BoardModel {
   }
 
   /** Adds a tab (after `after`, or at the end) and returns its id. */
-  addTab(name: string, pdfId: string | null = null, after?: string): string {
+  addTab(name: string, pdfId: string | null = null, after?: string, app?: string): string {
     const id = crypto.randomUUID();
     const map = new Y.Map<unknown>();
     this.doc.transact(() => {
@@ -244,6 +244,8 @@ export class BoardModel {
       const high = next && isValidKey(next.z) && (low === null || next.z > low) ? next.z : null;
       map.set("name", cleanTabName(name));
       map.set("z", keyBetween(low, high));
+      map.set("kind", app ? "app" : "board");
+      if (app) map.set("app", app);
       if (pdfId) map.set("pdfId", pdfId);
       map.set("createdBy", this.participantId);
       map.set("createdAt", Date.now());

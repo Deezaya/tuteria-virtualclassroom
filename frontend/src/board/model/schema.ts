@@ -257,17 +257,25 @@ export type BoardTab = {
   name: string;
   /** Fractional index: tabs are shown in this order. */
   z: string;
+  /** Existing and PDF pages use "board"; shared app experiences use "app". */
+  kind: "board" | "app";
+  /** Only present for app tabs. */
+  app: string | null;
   /** Set on tabs made by "each page on its own tab", so the PDF can be removed from its tab. */
   pdfId: string | null;
 };
 
 export function readTab(id: string, map: Y.Map<unknown>): BoardTab {
   const pdfId = map.get("pdfId");
+  const kind = map.get("kind") === "app" ? "app" : "board";
+  const app = map.get("app");
   const name = str(map, "name", "").trim();
   return {
     id,
     name: (name || "Page").slice(0, MAX_TAB_NAME),
     z: str(map, "z", ""),
+    kind,
+    app: kind === "app" && typeof app === "string" ? app : null,
     pdfId: typeof pdfId === "string" && pdfId ? pdfId : null,
   };
 }

@@ -191,20 +191,28 @@ function ResourcePlaceholder({
   title,
   description,
   status = "Coming soon",
+  onClick,
 }: {
   icon: ReactNode;
   title: string;
   description: string;
-  status?: string;
+  status?: string | null;
+  onClick?: () => void;
 }) {
   return (
-    <button className="classroom-resource-card" disabled title={status} type="button">
+    <button
+      className={`classroom-resource-card${onClick ? " is-actionable" : ""}`}
+      disabled={!onClick}
+      onClick={onClick}
+      title={!onClick ? status ?? "Coming soon" : undefined}
+      type="button"
+    >
       <span className="classroom-resource-icon">{icon}</span>
       <span className="classroom-resource-copy">
         <strong>{title}</strong>
         <small>{description}</small>
       </span>
-      <span className="classroom-resource-status">{status}</span>
+      {status && <span className="classroom-resource-status">{status}</span>}
     </button>
   );
 }
@@ -4861,6 +4869,10 @@ function RoomTestControls({
                 <ResourcePlaceholder
                   description="Works in degrees"
                   icon={<Calculator aria-hidden="true" size={18} />}
+                  onClick={boardActions ? () => {
+                    if (boardActions.addCalculatorTab()) setResourcesOpen(false);
+                  } : undefined}
+                  status={null}
                   title="Scientific calculator"
                 />
                 <ResourcePlaceholder
@@ -4893,7 +4905,7 @@ function RoomTestControls({
                 <ResourcePlaceholder
                   description="Browse any site together inside the class."
                   icon={<Globe aria-hidden="true" size={18} />}
-                  status="Coming later"
+                  status="Coming soon"
                   title="Remote browser"
                 />
               </section>

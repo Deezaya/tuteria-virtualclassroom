@@ -6194,6 +6194,23 @@ a {
   opacity: 0.78;
 }
 
+.classroom-resource-card.is-actionable {
+  border-color: #dce7f8;
+  cursor: pointer;
+  transition: border-color 130ms ease, background 130ms ease, box-shadow 130ms ease;
+}
+
+.classroom-resource-card.is-actionable:hover {
+  border-color: #b8d0ff;
+  background: #f7faff;
+  box-shadow: 0 3px 10px rgba(0, 84, 229, 0.08);
+}
+
+.classroom-resource-card.is-actionable:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
 .classroom-resource-icon {
   width: 36px;
   height: 36px;

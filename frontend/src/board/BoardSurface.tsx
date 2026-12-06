@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { BoardEngine, type EngineSnapshot, type ViewRect } from "./engine/BoardEngine";
+import { CalculatorApp } from "./apps/CalculatorApp";
 import type { Point } from "./engine/geometry";
 import { leadingControl } from "./leadingControl";
 import { DEFAULT_TAB_ID, type Leading } from "./model/schema";
@@ -64,6 +65,7 @@ type BoardSurfaceProps = {
 
 export type BoardResourceActions = {
   addPage(): void;
+  addCalculatorTab(): string | null;
   importFile(file: File): void;
 };
 
@@ -103,6 +105,7 @@ export function BoardSurface({
 
     onResourceActionsReady?.({
       addPage: () => engine.addTab(),
+      addCalculatorTab: () => engine.addAppTab("calculator"),
       importFile: (file) => {
         if (isPdfFile(file)) void importer.addPdf(file);
         else void importer.addImage(file);
@@ -241,6 +244,8 @@ export function BoardSurface({
     engine?.subscribe ?? noSubscribe,
     engine?.getSnapshot ?? initialSnapshot,
   );
+  const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.tab);
+  const activeApp = activeTab?.kind === "app" ? activeTab.app : null;
 
   // Others' cursors and lasers on the tab being shown.
   useEffect(() => {
@@ -362,6 +367,12 @@ export function BoardSurface({
       )}
       <div className={`tb-stage${snapshot.following ? " is-following" : ""}`} ref={stageRef} tabIndex={0}>
         <canvas aria-label="Whiteboard" className="tb-canvas" ref={canvasRef} />
+        {activeApp === "calculator" && <CalculatorApp key={snapshot.tab} />}
+        {activeApp && activeApp !== "calculator" && (
+          <div className="tb-app-unavailable" role="status">
+            This app is not available in this version.
+          </div>
+        )}
         {snapshot.schema === "legacy" && (
           <div className="tb-banner" role="status">
             This board was made with the previous whiteboard and can't be shown here.

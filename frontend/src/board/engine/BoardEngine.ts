@@ -112,7 +112,7 @@ type Gesture =
 const EMPTY: ReadonlySet<string> = new Set();
 const NO_ITEMS: readonly BoardItem[] = [];
 const DEFAULT_TABS: readonly BoardTab[] = [
-  { id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", pdfId: null },
+  { id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", kind: "board", app: null, pdfId: null },
 ];
 const HOME: Camera = { x: 0, y: 0, zoom: 1 };
 const LASER_FADE_MS = 600;
@@ -490,6 +490,19 @@ export class BoardEngine implements ToolHost {
       id = locked.addTab(`Page ${number}`);
     });
     this.switchTab(id);
+  }
+
+  /** Adds and opens a shared app tab in the host-only locked layer. */
+  addAppTab(app: "calculator"): string | null {
+    const locked = this.getWritableLockedModel();
+    if (!locked || !this.canManageTabs()) return null;
+    this.endGesture(true);
+    let id = "";
+    this.history.group(() => {
+      id = locked.addTab("Calculator", null, undefined, app);
+    });
+    this.switchTab(id);
+    return id;
   }
 
   renameTab(id: string, name: string): void {

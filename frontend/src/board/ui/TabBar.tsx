@@ -1,4 +1,4 @@
-import { FilePlus2, FileText, ImagePlus, Plus, SquarePlus, X } from "lucide-react";
+import { Calculator, FilePlus2, FileText, ImagePlus, Plus, SquarePlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { BoardTab } from "../model/schema";
 import { IMAGE_TYPES } from "./useBoardImport";
@@ -127,7 +127,11 @@ export function TabBar(props: TabBarProps) {
                 title={canManage ? `${tab.name} (double-click to rename)` : tab.name}
                 type="button"
               >
-                {tab.pdfId && <FileText aria-hidden="true" size={13} />}
+                {tab.kind === "app" && tab.app === "calculator"
+                  ? <Calculator aria-hidden="true" size={13} />
+                  : tab.pdfId
+                    ? <FileText aria-hidden="true" size={13} />
+                    : null}
                 <span>{tab.name}</span>
               </button>
               {canDeleteTab(tab) && (
