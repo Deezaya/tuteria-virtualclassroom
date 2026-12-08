@@ -148,6 +148,7 @@ import { connectTicketedEventSource } from "./api/ticketedEventSource";
 import { useAuth } from "./auth/AuthProvider";
 import { leadingControl } from "./board/leadingControl";
 import type { BoardResourceActions } from "./board/BoardSurface";
+import { MAIN_ROOM_ID } from "./board/model/schema";
 
 /** The whiteboard, downloaded only when a classroom opens. */
 const Whiteboard = lazy(() => import("./board/TuteriaWhiteboard"));
@@ -3466,6 +3467,16 @@ function RoomTestControls({
     }
   }
 
+  function closeWorkspaceRoom(room: { id: string; name: string; kind: string }) {
+    if (
+      room.kind === "whiteboard" &&
+      !window.confirm(`Delete "${room.name}" and all of its pages? Everyone will return to Main room.`)
+    ) {
+      return;
+    }
+    boardActions?.closeRoom(room.id);
+  }
+
   const hostControlsPopup = (
     <section
       aria-label="Host controls"
@@ -3716,19 +3727,26 @@ function RoomTestControls({
       )}
       <header className="classroom-topbar">
         <Logo />
-        {isHostClassRole ? (
+        <nav aria-label="Class rooms" className="classroom-workspace-tabs">
           <div className="classroom-breakout-menu" ref={breakoutMenuRef}>
             <button
-              aria-expanded={breakoutMenuOpen}
-              aria-haspopup="menu"
-              className={`classroom-room-tab${boardRoomId === null && !isViewingSpyRoom ? " active" : ""}`}
-              onClick={() => setBreakoutMenuOpen((open) => !open)}
+              aria-current={!boardActions || boardActions.roomId === MAIN_ROOM_ID ? "page" : undefined}
+              aria-expanded={isHostClassRole ? breakoutMenuOpen : undefined}
+              aria-haspopup={isHostClassRole ? "menu" : undefined}
+              className={`classroom-workspace-tab classroom-main-room-trigger${!boardActions || boardActions.roomId === MAIN_ROOM_ID ? " active" : ""}`}
+              onClick={() => {
+                if (!boardActions?.following && boardActions?.roomId !== MAIN_ROOM_ID) {
+                  boardActions?.setRoom(MAIN_ROOM_ID);
+                }
+                if (isHostClassRole) setBreakoutMenuOpen((open) => !open);
+              }}
               type="button"
             >
-              Main room <ChevronDown aria-hidden="true" size={13} />
+              <span>Main room</span>
+              {isHostClassRole && <ChevronDown aria-hidden="true" size={13} />}
             </button>
-            {breakoutMenuOpen && (
-              <div aria-label="Main room menu" className="classroom-breakout-dropdown" role="menu">
+            {isHostClassRole && breakoutMenuOpen && (
+              <div aria-label="Breakout rooms" className="classroom-breakout-dropdown" role="menu">
                 {boardRoomId && !isViewingSpyRoom && (
                   <button
                     className="classroom-breakout-back"
@@ -3794,27 +3812,57 @@ function RoomTestControls({
               </div>
             )}
           </div>
-        ) : (
-          <button className={`classroom-room-tab${boardRoomId === null ? " active" : ""}`} type="button">
-            Main room
-          </button>
-        )}
+          <div className="classroom-workspace-room-list">
+            {boardActions?.rooms.filter((room) => room.id !== MAIN_ROOM_ID).map((room) => (
+              <div
+                className={`classroom-workspace-room${boardActions.roomId === room.id ? " active" : ""}`}
+                key={room.id}
+              >
+                <button
+                  aria-current={boardActions.roomId === room.id ? "page" : undefined}
+                  className="classroom-workspace-tab"
+                  disabled={
+                    boardActions.following ||
+                    (boardActions.roomId === room.id &&
+                      (room.kind !== "app" || boardActions.tab === room.id))
+                  }
+                  onClick={() => boardActions.setRoom(room.id)}
+                  type="button"
+                >
+                  {room.app === "calculator" && <Calculator aria-hidden="true" size={14} />}
+                  <span>{room.name}</span>
+                </button>
+                {isHostClassRole && (
+                  <button
+                    aria-label={`Close ${room.name}`}
+                    className="classroom-workspace-room-close"
+                    onClick={() => closeWorkspaceRoom(room)}
+                    title={`Close ${room.name}`}
+                    type="button"
+                  >
+                    <X aria-hidden="true" size={13} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          {isHostClassRole && (
+            <button
+              aria-expanded={addToClassOpen}
+              aria-haspopup="dialog"
+              aria-label="Add to class"
+              className="classroom-workspace-add-trigger"
+              onClick={() => setAddToClassOpen(true)}
+              title="Add to class"
+              type="button"
+            >
+              <Plus aria-hidden="true" size={17} />
+            </button>
+          )}
+        </nav>
         {currentBreakoutRoom && (
           <button className="classroom-room-tab active" type="button">
             {currentBreakoutRoom.name} board
-          </button>
-        )}
-        {isHostClassRole && (
-          <button
-            aria-expanded={addToClassOpen}
-            aria-haspopup="dialog"
-            aria-label="Add to class"
-            className="classroom-topbar-icon classroom-add-topbar-trigger"
-            onClick={() => setAddToClassOpen(true)}
-            title="Add to class"
-            type="button"
-          >
-            <Plus aria-hidden="true" size={18} />
           </button>
         )}
         {stateLabel !== "connected" && (
@@ -3949,7 +3997,7 @@ function RoomTestControls({
                 className="classroom-add-option"
                 disabled={!boardActions}
                 onClick={() => {
-                  boardActions?.addPage();
+                  boardActions?.addWhiteboardRoom();
                   setAddToClassOpen(false);
                 }}
                 type="button"
@@ -4476,7 +4524,7 @@ function RoomTestControls({
               </header>
               <div className="classroom-people-section">
                 <span className="classroom-section-label">
-                  MAIN ROOM · {isHostClassRole ? hostParticipants.length : visibleParticipants.length}
+                  IN CLASS · {isHostClassRole ? hostParticipants.length : visibleParticipants.length}
                 </span>
                 {peopleError && <p className="classroom-host-error" role="alert">{peopleError}</p>}
                 {participantsLoadError && <p className="classroom-host-error" role="alert">{participantsLoadError}</p>}
@@ -4870,7 +4918,7 @@ function RoomTestControls({
                   description="Works in degrees"
                   icon={<Calculator aria-hidden="true" size={18} />}
                   onClick={boardActions ? () => {
-                    if (boardActions.addCalculatorTab()) setResourcesOpen(false);
+                    if (boardActions.addCalculatorRoom()) setResourcesOpen(false);
                   } : undefined}
                   status={null}
                   title="Scientific calculator"

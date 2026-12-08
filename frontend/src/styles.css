@@ -3066,10 +3066,6 @@ a {
     margin-right: 0;
   }
 
-  .classroom-topbar .brand > span:last-child {
-    display: none;
-  }
-
   .classroom-topbar .brand-mark {
     width: 30px;
     height: 30px;
@@ -5400,10 +5396,6 @@ a {
     margin-right: 0;
   }
 
-  .classroom-topbar .brand > span:last-child {
-    display: none;
-  }
-
   .classroom-topbar .brand-mark {
     width: 28px;
     height: 28px;
@@ -6353,6 +6345,264 @@ a {
     top: 48px;
     width: min(420px, 100vw);
     padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+.classroom-workspace-tabs {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  overflow: visible;
+}
+
+.classroom-workspace-tab {
+  display: inline-flex;
+  height: 100%;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #53627a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.classroom-workspace-tab.active {
+  border-bottom-color: #0b4fc4;
+  background: transparent;
+  color: #0b4fc4;
+}
+
+.classroom-workspace-tab:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.classroom-workspace-tab span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.classroom-workspace-add-trigger {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border: 1px solid #dfe5ef;
+  border-radius: 50%;
+  background: #fff;
+  color: #405675;
+  cursor: pointer;
+}
+
+.classroom-workspace-add-trigger:hover,
+.classroom-workspace-add-trigger[aria-expanded="true"] {
+  border-color: #b8cbed;
+  background: #f7faff;
+  color: #0b4fc4;
+}
+
+.classroom-workspace-add-trigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.classroom-workspace-room-list {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.classroom-workspace-room-list::-webkit-scrollbar {
+  display: none;
+}
+
+.classroom-workspace-room {
+  display: flex;
+  height: 100%;
+  flex: 0 0 auto;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+}
+
+.classroom-workspace-room.active {
+  border-bottom-color: #0b4fc4;
+  background: transparent;
+}
+
+.classroom-workspace-room.active .classroom-workspace-tab {
+  color: #0b4fc4;
+}
+
+.classroom-workspace-room-close {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  margin-right: 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #68778d;
+  cursor: pointer;
+}
+
+.classroom-workspace-room-close:hover {
+  background: #dce8fa;
+  color: #0b4fc4;
+}
+
+.classroom-breakout-menu {
+  position: relative;
+  z-index: 80;
+  height: 100%;
+  flex: 0 0 auto;
+}
+
+.tb-phone-room-switcher {
+  display: none;
+}
+
+.classroom-topbar-spacer {
+  min-width: 0;
+  flex: 0 1 8px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .classroom-workspace-tabs {
+    display: none;
+  }
+
+  .tb-phone-room-switcher {
+    display: block;
+    position: relative;
+    z-index: 85;
+    flex: 0 0 auto;
+    margin-right: 5px;
+  }
+
+  .tb-phone-room-trigger {
+    display: flex;
+    max-width: 118px;
+    height: 34px;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .tb-phone-room-trigger span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tb-phone-room-menu {
+    position: fixed;
+    top: calc(56px + env(safe-area-inset-top));
+    left: 50px;
+    z-index: 120;
+    width: min(230px, calc(100vw - 64px));
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid #dce5f2;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: var(--shadow-elevated);
+    color: #263650;
+  }
+
+  .tb-phone-room-item,
+  .tb-phone-room-submenu button {
+    display: flex;
+    width: 100%;
+    min-height: 36px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    font-size: 11px;
+    text-align: left;
+  }
+
+  .tb-phone-room-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .tb-phone-room-row .tb-phone-room-item {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .tb-phone-room-close {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #78869a;
+    cursor: pointer;
+  }
+
+  .tb-phone-room-close:hover {
+    background: #feecee;
+    color: #bb2934;
+  }
+
+  .tb-phone-room-item:disabled {
+    cursor: default;
+    opacity: 1;
+  }
+
+  .tb-phone-room-item:not(:disabled):hover,
+  .tb-phone-room-submenu button:hover:not(:disabled) {
+    background: #f0f5ff;
+    color: #0b4fc4;
+  }
+
+  .tb-phone-room-divider {
+    height: 1px;
+    margin: 5px 4px;
+    background: #e6ebf2;
+  }
+
+  .tb-phone-room-submenu {
+    padding-left: 9px;
+    border-left: 2px solid #e8f0fe;
   }
 }
 

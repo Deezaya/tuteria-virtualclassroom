@@ -5,8 +5,10 @@ import {
   BOARD_FONT,
   DEFAULT_TAB_ID,
   DEFAULT_TAB_NAME,
+  MAIN_ROOM_ID,
   isPicture,
   isShape,
+  type BoardRoom,
   type BoardItem,
   type BoardTab,
 } from "../model/schema";
@@ -55,8 +57,10 @@ export type EngineSnapshot = {
   strokeWidth: number;
   fontSize: number;
   editingText: boolean;
-  /** The tab being shown, and every tab in order. */
+  /** Active room and page (or app-room landing), plus the active room's pages. */
+  roomId: string;
   tab: string;
+  rooms: readonly BoardRoom[];
   tabs: readonly BoardTab[];
   /** Tutors and admins who can edit: may add, rename and delete tabs. */
   canManageTabs: boolean;
@@ -112,7 +116,10 @@ type Gesture =
 const EMPTY: ReadonlySet<string> = new Set();
 const NO_ITEMS: readonly BoardItem[] = [];
 const DEFAULT_TABS: readonly BoardTab[] = [
-  { id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", kind: "board", app: null, pdfId: null },
+  { id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", roomId: MAIN_ROOM_ID, kind: "board", app: null, pdfId: null },
+];
+const DEFAULT_ROOMS: readonly BoardRoom[] = [
+  { id: MAIN_ROOM_ID, name: "Main room", z: "", kind: "whiteboard", app: null },
 ];
 const HOME: Camera = { x: 0, y: 0, zoom: 1 };
 const LASER_FADE_MS = 600;
@@ -187,6 +194,7 @@ export class BoardEngine implements ToolHost {
   private camera: Camera = HOME;
   /** The tab being shown, and where the camera was on the others. */
   private tab = DEFAULT_TAB_ID;
+  private roomId = MAIN_ROOM_ID;
   private readonly tabCameras = new Map<string, Camera>();
   /** Leading Mode: the tutor's view this board follows, or null. */
   private follow: ViewRect | null = null;
@@ -456,20 +464,37 @@ export class BoardEngine implements ToolHost {
 
   // ---- tabs ----
 
-  /** The board's tabs in order. The list lives in the locked layer. */
+  /** Pages in the active room. */
   getTabs(): readonly BoardTab[] {
-    return this.lockedModel?.getTabs() ?? DEFAULT_TABS;
+    if (this.lockedModel) return this.lockedModel.getTabs(this.roomId);
+    return this.roomId === MAIN_ROOM_ID ? DEFAULT_TABS : [];
+  }
+
+  getRooms(): readonly BoardRoom[] {
+    return this.lockedModel?.getRooms() ?? DEFAULT_ROOMS;
   }
 
   getTab(): string {
     return this.tab;
   }
 
-  /** Shows another tab. Not while following the tutor in Leading Mode. */
+  getRoom(): string {
+    return this.roomId;
+  }
+
+  /** Shows another page in the active room. Not while following the tutor. */
   setTab(id: string): void {
     if (this.follow) return;
     if (!this.getTabs().some((tab) => tab.id === id)) return;
     this.switchTab(id);
+  }
+
+  /** Shows a room's app landing or its first page. */
+  setRoom(id: string): void {
+    if (this.follow) return;
+    const room = this.lockedModel?.getRoom(id);
+    if (room?.id === this.roomId && room.kind === "whiteboard") return;
+    this.switchToRoom(id);
   }
 
   /** Tutors and admins who can edit. */
@@ -477,7 +502,7 @@ export class BoardEngine implements ToolHost {
     return this.getWritableLockedModel() !== null && this.getEditableModel() !== null;
   }
 
-  /** Adds a tab after the last one and shows it. */
+  /** Adds a page to the current room and shows it. */
   addTab(): void {
     const locked = this.getWritableLockedModel();
     if (!locked || !this.canManageTabs()) return;
@@ -487,22 +512,73 @@ export class BoardEngine implements ToolHost {
     this.endGesture(true);
     let id = "";
     this.history.group(() => {
-      id = locked.addTab(`Page ${number}`);
+      id = locked.addTab(`Page ${number}`, null, undefined, this.roomId);
     });
     this.switchTab(id);
   }
 
-  /** Adds and opens a shared app tab in the host-only locked layer. */
-  addAppTab(app: "calculator"): string | null {
+  /** Creates a whiteboard room with its first page and opens it. */
+  addWhiteboardRoom(): string | null {
     const locked = this.getWritableLockedModel();
     if (!locked || !this.canManageTabs()) return null;
+    const number = this.getRooms().filter((room) => room.kind === "whiteboard" && room.id !== MAIN_ROOM_ID).length + 2;
     this.endGesture(true);
-    let id = "";
+    let roomId = "";
+    let pageId = "";
     this.history.group(() => {
-      id = locked.addTab("Calculator", null, undefined, app);
+      roomId = locked.addRoom(`Whiteboard ${number}`, "whiteboard");
+      pageId = locked.addTab("Page 1", null, undefined, roomId);
     });
-    this.switchTab(id);
-    return id;
+    this.switchToTarget(roomId, pageId);
+    return roomId;
+  }
+
+  /** Creates the shared Calculator room, or opens the existing one. */
+  addCalculatorRoom(): string | null {
+    const locked = this.getWritableLockedModel();
+    if (!locked || !this.canManageTabs()) return null;
+    const existing = this.getRooms().find((room) => room.kind === "app" && room.app === "calculator");
+    if (existing) {
+      this.switchToRoom(existing.id);
+      return existing.id;
+    }
+    this.endGesture(true);
+    const roomId = locked.addRoom("Calculator", "app", "calculator");
+    this.switchToTarget(roomId, roomId);
+    return roomId;
+  }
+
+  /** Deletes a room and all its pages and content. Main room cannot be removed. */
+  deleteRoom(roomId: string): void {
+    const locked = this.getWritableLockedModel();
+    const main = this.getEditableModel();
+    const room = this.lockedModel?.getRoom(roomId);
+    if (!locked || !main || !room || roomId === MAIN_ROOM_ID || !this.canManageTabs()) return;
+    const pageIds = locked.getTabs(roomId).map((page) => page.id);
+    const targets = new Set([...pageIds, roomId]);
+    const mainIds = main.getSortedItems().filter((item) => targets.has(item.tab)).map((item) => item.id);
+    const lockedIds = locked.getSortedItems().filter((item) => targets.has(item.tab)).map((item) => item.id);
+    if (this.roomId === roomId) this.switchToRoom(MAIN_ROOM_ID);
+    this.endGesture(true);
+    this.history.group(() => {
+      if (mainIds.length > 0) main.deleteItems(mainIds);
+      if (lockedIds.length > 0) locked.deleteItems(lockedIds);
+      if (pageIds.length > 0) locked.deleteTabs(pageIds);
+      locked.deleteRoom(roomId);
+    });
+  }
+
+  /** Ensure content imports opened from an app landing have a room-scoped page. */
+  ensurePageForContent(): void {
+    const room = this.lockedModel?.getRoom(this.roomId);
+    if (room?.kind !== "app" || this.tab !== room.id || !this.canManageTabs()) return;
+    const locked = this.getWritableLockedModel();
+    if (!locked) return;
+    let pageId = "";
+    this.history.group(() => {
+      pageId = locked.addTab("Page 1", null, undefined, room.id);
+    });
+    this.switchTab(pageId);
   }
 
   renameTab(id: string, name: string): void {
@@ -556,8 +632,9 @@ export class BoardEngine implements ToolHost {
     if (same || (current === null && view === null)) return;
     this.follow = view;
     if (view) {
-      if (view.tab !== this.tab && this.getTabs().some((tab) => tab.id === view.tab)) {
-        this.switchTab(view.tab);
+      const room = this.lockedModel?.getRoomForTarget(view.tab);
+      if (room && (view.tab !== this.tab || room.id !== this.roomId)) {
+        this.switchToTarget(room.id, view.tab);
       }
       this.fitView(view);
     }
@@ -775,6 +852,7 @@ export class BoardEngine implements ToolHost {
     const { assetId, key } = await assets.upload(prepared.blob, "image", onProgress);
     const model = this.getEditableModel();
     if (!model || this.destroyed) throw new ImageImportError("Editing was turned off before the image was added.");
+    this.ensurePageForContent();
     const view = visibleWorldBounds(this.camera, this.width, this.height);
     const center = at ?? { x: (view.minX + view.maxX) / 2, y: (view.minY + view.maxY) / 2 };
     const fit = Math.min(
@@ -828,6 +906,7 @@ export class BoardEngine implements ToolHost {
   beginPdfImport(placement: PdfPlacement): PdfPlacer {
     this.getEditableModel()?.endStep();
     this.getWritableLockedModel()?.endStep();
+    if (placement !== "tabs") this.ensurePageForContent();
     if (placement === "tabs") {
       // Every page on a new tab, at the same spot; addPdfPage makes the tab.
       this.pdfTabAfter = this.tab;
@@ -888,7 +967,12 @@ export class BoardEngine implements ToolHost {
     if (info.ownTab) {
       const base = info.pdfName.replace(/\.pdf$/i, "").trim() || "PDF";
       const suffix = ` p${info.pageNumber}`;
-      tab = model.addTab(`${base.slice(0, 40 - suffix.length)}${suffix}`, info.pdfId, this.pdfTabAfter ?? this.tab);
+      tab = model.addTab(
+        `${base.slice(0, 40 - suffix.length)}${suffix}`,
+        info.pdfId,
+        this.pdfTabAfter ?? this.tab,
+        this.roomId,
+      );
       const first = this.pdfTabFirst;
       this.pdfTabFirst = false;
       this.pdfTabAfter = tab;
@@ -1112,11 +1196,32 @@ export class BoardEngine implements ToolHost {
   }
 
   private switchTab(id: string): void {
-    if (id === this.tab) return;
+    this.switchToTarget(this.roomId, id);
+  }
+
+  private switchToRoom(roomId: string): void {
+    const room = this.lockedModel?.getRoom(roomId);
+    if (!room) {
+      if (roomId === MAIN_ROOM_ID && !this.lockedModel) {
+        this.switchToTarget(MAIN_ROOM_ID, DEFAULT_TAB_ID);
+      }
+      return;
+    }
+    if (room.kind === "app") {
+      this.switchToTarget(room.id, room.id);
+      return;
+    }
+    const page = this.lockedModel?.getTabs(room.id)[0];
+    if (page) this.switchToTarget(room.id, page.id);
+  }
+
+  private switchToTarget(roomId: string, id: string): void {
+    if (roomId === this.roomId && id === this.tab) return;
     this.textEditor.end();
     this.endGesture(true);
     this.tools[this.toolId].hover?.(null);
     this.tabCameras.set(this.tab, this.camera);
+    this.roomId = roomId;
     this.tab = id;
     this.model?.setActiveTab(id);
     this.lockedModel?.setActiveTab(id);
@@ -1198,19 +1303,29 @@ export class BoardEngine implements ToolHost {
   }
 
   private onModelChange(): void {
-    // The shown tab was deleted (by someone else, or by undo): show another.
-    // Only once the tab list (in the locked layer) has loaded.
+    // Keep the active room/page valid after remote edits, undo, or reconnect.
     const tabsLoaded = this.lockedModel !== null && this.lockedModel.getSchemaStatus() !== "pending";
-    const tabs = this.getTabs();
     const followed = this.follow;
-    if (!tabsLoaded) {
-      // Wait for the locked layer.
-    } else if (followed && followed.tab !== this.tab && tabs.some((tab) => tab.id === followed.tab)) {
-      // Following the tutor onto a tab that has only just arrived.
-      this.switchTab(followed.tab);
-      this.fitView(followed);
-    } else if (!tabs.some((tab) => tab.id === this.tab)) {
-      this.switchTab(tabs[0].id);
+    if (!this.lockedModel) {
+      if (this.roomId !== MAIN_ROOM_ID || this.tab !== DEFAULT_TAB_ID) {
+        this.switchToTarget(MAIN_ROOM_ID, DEFAULT_TAB_ID);
+      }
+    } else if (tabsLoaded && followed) {
+      const leaderRoom = this.lockedModel.getRoomForTarget(followed.tab);
+      if (leaderRoom && (leaderRoom.id !== this.roomId || followed.tab !== this.tab)) {
+        this.switchToTarget(leaderRoom.id, followed.tab);
+        this.fitView(followed);
+      } else if (!leaderRoom) {
+        const room = this.lockedModel.getRoom(this.roomId);
+        const targetIsApp = room?.kind === "app" && this.tab === room.id;
+        const targetIsPage = this.getTabs().some((tab) => tab.id === this.tab);
+        if (!room || (!targetIsApp && !targetIsPage)) this.switchToRoom(MAIN_ROOM_ID);
+      }
+    } else if (tabsLoaded) {
+      const room = this.lockedModel.getRoom(this.roomId);
+      const targetIsApp = room?.kind === "app" && this.tab === room.id;
+      const targetIsPage = this.getTabs().some((tab) => tab.id === this.tab);
+      if (!room || (!targetIsApp && !targetIsPage)) this.switchToRoom(MAIN_ROOM_ID);
     }
     const model = this.model;
     if (!model) {
@@ -1424,7 +1539,9 @@ export class BoardEngine implements ToolHost {
       strokeWidth,
       fontSize,
       editingText: this.textEditor.editingId !== null,
+      roomId: this.roomId,
       tab: this.tab,
+      rooms: this.getRooms(),
       tabs: this.getTabs(),
       canManageTabs: this.canManageTabs(),
       following: this.follow !== null,

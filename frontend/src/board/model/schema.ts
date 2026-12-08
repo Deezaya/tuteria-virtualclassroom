@@ -1,16 +1,21 @@
 /**
- * Version 2 board layout. docs/whiteboard-data-layout.md is the source of
+ * Version 3 board layout. docs/whiteboard-data-layout.md is the source of
  * truth; keep this file in step with it.
  */
 import * as Y from "yjs";
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const ROOT_META = "meta";
 export const ROOT_ITEMS = "items";
 export const ROOT_ASSETS = "assets";
 /** Board pages (tabs). Lives in the locked layer, so only hosts can change it. */
 export const ROOT_TABS = "tabs";
+/** Top-level rooms. Pages in ROOT_TABS are scoped to one of these rooms. */
+export const ROOT_ROOMS = "rooms";
+export const MAIN_ROOM_ID = "main-room";
+export const MAIN_ROOM_NAME = "Main room";
+export const MAX_ROOM_NAME = 40;
 /** The tab of items written before tabs existed, and of a board with no tab list yet. */
 export const DEFAULT_TAB_ID = "main";
 export const DEFAULT_TAB_NAME = "Page 1";
@@ -257,6 +262,8 @@ export type BoardTab = {
   name: string;
   /** Fractional index: tabs are shown in this order. */
   z: string;
+  /** Tabs without this field belong to the Main room. */
+  roomId: string;
   /** Existing and PDF pages use "board"; shared app experiences use "app". */
   kind: "board" | "app";
   /** Only present for app tabs. */
@@ -274,10 +281,39 @@ export function readTab(id: string, map: Y.Map<unknown>): BoardTab {
     id,
     name: (name || "Page").slice(0, MAX_TAB_NAME),
     z: str(map, "z", ""),
+    roomId: str(map, "roomId", MAIN_ROOM_ID),
     kind,
     app: kind === "app" && typeof app === "string" ? app : null,
     pdfId: typeof pdfId === "string" && pdfId ? pdfId : null,
   };
+}
+
+export type BoardRoom = {
+  id: string;
+  name: string;
+  z: string;
+  kind: "whiteboard" | "app";
+  app: string | null;
+};
+
+export function readRoom(id: string, map: Y.Map<unknown>): BoardRoom {
+  const kind = map.get("kind") === "app" ? "app" : "whiteboard";
+  const app = map.get("app");
+  const name = str(map, "name", "").trim();
+  return {
+    id,
+    name: (name || (kind === "app" ? "Calculator" : "Whiteboard")).slice(0, MAX_ROOM_NAME),
+    z: str(map, "z", ""),
+    kind,
+    app: kind === "app" && typeof app === "string" ? app : null,
+  };
+}
+
+export function compareRooms(a: BoardRoom, b: BoardRoom): number {
+  if (a.id === MAIN_ROOM_ID) return b.id === MAIN_ROOM_ID ? 0 : -1;
+  if (b.id === MAIN_ROOM_ID) return 1;
+  if (a.z !== b.z) return a.z < b.z ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
 export function compareTabs(a: BoardTab, b: BoardTab): number {

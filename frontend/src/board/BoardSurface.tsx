@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BoardEngine, type EngineSnapshot, type ViewRect } from "./engine/BoardEngine";
 import { CalculatorApp } from "./apps/CalculatorApp";
 import type { Point } from "./engine/geometry";
 import { leadingControl } from "./leadingControl";
-import { DEFAULT_TAB_ID, type Leading } from "./model/schema";
+import { DEFAULT_TAB_ID, MAIN_ROOM_ID, type BoardRoom, type BoardTab, type Leading } from "./model/schema";
 import type { AssetService } from "./sync/assetService";
 import { findLeaderView, readPresence } from "./sync/presence";
 import type { BoardPair } from "./sync/useBoardPair";
@@ -34,7 +34,9 @@ const INITIAL_SNAPSHOT: EngineSnapshot = {
   strokeWidth: 4,
   fontSize: 24,
   editingText: false,
+  roomId: MAIN_ROOM_ID,
   tab: DEFAULT_TAB_ID,
+  rooms: [{ id: MAIN_ROOM_ID, name: "Main room", z: "", kind: "whiteboard", app: null }],
   tabs: [],
   canManageTabs: false,
   following: false,
@@ -64,8 +66,16 @@ type BoardSurfaceProps = {
 };
 
 export type BoardResourceActions = {
-  addPage(): void;
-  addCalculatorTab(): string | null;
+  rooms: readonly BoardRoom[];
+  roomId: string;
+  tab: string;
+  tabs: readonly BoardTab[];
+  canManageRooms: boolean;
+  following: boolean;
+  setRoom(id: string): void;
+  addWhiteboardRoom(): string | null;
+  addCalculatorRoom(): string | null;
+  closeRoom(id: string): void;
   importFile(file: File): void;
 };
 
@@ -97,22 +107,6 @@ export function BoardSurface({
   isLeaderRef.current = isLeader;
   const { getProvider, subscribeAwareness, subscribeDetach } = pair;
   const importer = useBoardImport(engine, assets, setNotice);
-  useEffect(() => {
-    if (!engine) {
-      onResourceActionsReady?.(null);
-      return;
-    }
-
-    onResourceActionsReady?.({
-      addPage: () => engine.addTab(),
-      addCalculatorTab: () => engine.addAppTab("calculator"),
-      importFile: (file) => {
-        if (isPdfFile(file)) void importer.addPdf(file);
-        else void importer.addImage(file);
-      },
-    });
-    return () => onResourceActionsReady?.(null);
-  }, [engine, importer.addImage, importer.addPdf, onResourceActionsReady]);
   // A PDF dropped on the board is added straight away.
   const addPdfRef = useRef(importer.addPdf);
   addPdfRef.current = importer.addPdf;
@@ -244,8 +238,34 @@ export function BoardSurface({
     engine?.subscribe ?? noSubscribe,
     engine?.getSnapshot ?? initialSnapshot,
   );
-  const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.tab);
-  const activeApp = activeTab?.kind === "app" ? activeTab.app : null;
+  const activeRoom = snapshot.rooms.find((room) => room.id === snapshot.roomId);
+  const activeApp = activeRoom?.kind === "app" && snapshot.tab === activeRoom.id ? activeRoom.app : null;
+  const calculatorRoom = snapshot.rooms.find((room) => room.kind === "app" && room.app === "calculator");
+
+  const resourceActions = useMemo<BoardResourceActions | null>(() => {
+    if (!engine) return null;
+    return {
+      rooms: snapshot.rooms,
+      roomId: snapshot.roomId,
+      tab: snapshot.tab,
+      tabs: snapshot.tabs,
+      canManageRooms: snapshot.canManageTabs,
+      following: snapshot.following,
+      setRoom: (id) => engine.setRoom(id),
+      addWhiteboardRoom: () => engine.addWhiteboardRoom(),
+      addCalculatorRoom: () => engine.addCalculatorRoom(),
+      closeRoom: (id) => engine.deleteRoom(id),
+      importFile: (file) => {
+        if (isPdfFile(file)) void importer.addPdf(file);
+        else void importer.addImage(file);
+      },
+    };
+  }, [engine, importer.addImage, importer.addPdf, snapshot.canManageTabs, snapshot.following, snapshot.roomId, snapshot.rooms, snapshot.tab, snapshot.tabs]);
+
+  useEffect(() => {
+    onResourceActionsReady?.(resourceActions);
+  }, [onResourceActionsReady, resourceActions]);
+  useEffect(() => () => onResourceActionsReady?.(null), [onResourceActionsReady]);
 
   // Others' cursors and lasers on the tab being shown.
   useEffect(() => {
@@ -331,11 +351,18 @@ export function BoardSurface({
     <div className="classroom-whiteboard-content tb-board" ref={rootRef}>
       <Toolbar
         canEdit={canEdit}
-        addOptions={{ page: snapshot.canManageTabs, pdf: snapshot.canAddPdf, image: snapshot.canUpload }}
+        addOptions={{ pdf: snapshot.canAddPdf, image: snapshot.canUpload }}
         connection={pair.connection}
         followingName={follow === "following" ? leading?.name : null}
+        activeRoomId={snapshot.roomId}
+        rooms={snapshot.rooms}
+        canManageRooms={snapshot.canManageTabs}
+        roomSwitchLocked={snapshot.following}
+        onAddCalculatorRoom={() => engine?.addCalculatorRoom()}
+        onAddWhiteboardRoom={() => engine?.addWhiteboardRoom()}
+        onCloseRoom={(id) => engine?.deleteRoom(id)}
+        onSelectRoom={(id) => engine?.setRoom(id)}
         onAddImage={(file) => void importer.addImage(file)}
-        onAddPage={() => engine?.addTab()}
         onAddPdf={(file) => void importer.addPdf(file)}
         onRedo={() => engine?.redo()}
         onStyle={(patch) => engine?.setStyle(patch)}
@@ -348,26 +375,20 @@ export function BoardSurface({
         rootRef={rootRef}
         snapshot={snapshot}
       />
-      {engine && (
-        <TabBar
-          addOptions={{ page: snapshot.canManageTabs, pdf: snapshot.canAddPdf, image: snapshot.canUpload }}
-          canManage={snapshot.canManageTabs}
-          current={snapshot.tab}
-          describePdf={(pdfId) => engine.describePdf(pdfId)}
-          onAdd={() => engine.addTab()}
-          onAddImage={(file) => void importer.addImage(file)}
-          onAddPdf={(file) => void importer.addPdf(file)}
-          onDelete={(id) => engine.deleteTab(id)}
-          onRemovePdf={(pdfId) => engine.removePdf(pdfId)}
-          onRename={(id, name) => engine.renameTab(id, name)}
-          onSwitch={(id) => engine.setTab(id)}
-          switchLocked={snapshot.following}
-          tabs={snapshot.tabs}
-        />
-      )}
       <div className={`tb-stage${snapshot.following ? " is-following" : ""}`} ref={stageRef} tabIndex={0}>
         <canvas aria-label="Whiteboard" className="tb-canvas" ref={canvasRef} />
-        {activeApp === "calculator" && <CalculatorApp key={snapshot.tab} />}
+        {calculatorRoom && (
+          <div
+            aria-hidden={activeApp !== "calculator"}
+            className={`tb-app-layer${activeApp === "calculator" ? " is-active" : ""}`}
+            key={calculatorRoom.id}
+          >
+            <CalculatorApp
+              active={activeApp === "calculator"}
+              onBackToMainRoom={() => engine?.setRoom(MAIN_ROOM_ID)}
+            />
+          </div>
+        )}
         {activeApp && activeApp !== "calculator" && (
           <div className="tb-app-unavailable" role="status">
             This app is not available in this version.
@@ -387,6 +408,16 @@ export function BoardSurface({
           <div className="tb-follow-pill" role="status">
             Following {leading.name}
           </div>
+        )}
+        {engine && (
+          <TabBar
+            canManage={snapshot.canManageTabs}
+            current={snapshot.tab}
+            onAdd={() => engine.addTab()}
+            onSwitch={(id) => engine.setTab(id)}
+            switchLocked={snapshot.following}
+            tabs={snapshot.tabs}
+          />
         )}
         {follow === "waiting" && leading && (
           <div className="tb-follow-pill is-waiting" role="status">

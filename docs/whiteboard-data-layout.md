@@ -1,6 +1,7 @@
-# Whiteboard data layout (version 2)
+# Whiteboard data layout (version 3)
 
-Status: Phase 6 makes this the only whiteboard. The Excalidraw board, the `VITE_BOARD_ENGINE` flag
+Status: Phase 9 adds room tabs above room-scoped pages. Existing page tabs remain readable as Main-room
+pages, and legacy app tabs are treated as rooms. The Excalidraw board, the `VITE_BOARD_ENGINE` flag
 and the `@excalidraw/excalidraw` package are gone; the last commit with them is tagged
 `excalidraw-final`. Phase 5b added triangle, right-angle triangle, hexagon and octagon shapes, dotted lines,
 duplicate and bring forward / send backward, and adds PDFs and images straight from the tab strip's
@@ -19,7 +20,7 @@ added every item type including `pdfPage` and `assets` stored in Cloudflare R2. 
 | Existing boards are test data. Archive them and start fresh. No converter. | Start of Phase 1 |
 | Content students must not move or erase lives in a separate locked-layer document. | Phase 4 |
 | Images and PDF pages are stored in R2. The Yjs document holds only references. | Phase 3 |
-| Tabs and Leading Mode are a separate effort. | Phase 5 |
+| Rooms contain pages; Leading Mode keeps its existing viewport payload and follows the active room/page. | Phase 9 |
 | No per-student boards: they aren't in the PRD and Lessonspace doesn't have them. | Phase 5 cleanup |
 | This is the only whiteboard. Excalidraw and its engine flag are removed. | Phase 6 |
 
@@ -51,11 +52,12 @@ checks each document's token on its own.
 
 | Name | Type | Holds |
 |---|---|---|
-| `meta` | `Y.Map` | `schemaVersion: 2`. In the locked layer also `leading` (see Leading Mode). |
+| `meta` | `Y.Map` | `schemaVersion: 3`. In the locked layer also `leading` (see Leading Mode). |
 | `items` | `Y.Map<Y.Map>` | One nested map per item, keyed by item id |
 | `assets` | `Y.Map<Y.Map>` | One entry per image, keyed by asset id |
-| `tabs` | `Y.Map<Y.Map>` | The board's tabs, keyed by tab id. **Locked layer only**, so only hosts can change it. See Tabs. |
-| `elements`, `files` | — | **Version 1 (the old Excalidraw board). Version 2 never reads or writes them; it only checks `elements` to recognise an old board.** |
+| `rooms` | `Y.Map<Y.Map>` | Top-level rooms, keyed by room id. **Locked layer only**, so only hosts can change them. |
+| `tabs` | `Y.Map<Y.Map>` | Room pages, keyed by page id. **Locked layer only**, so only hosts can change them. See Rooms and pages. |
+| `elements`, `files` | — | **Version 1 (the old Excalidraw board). Version 3 never reads or writes them; it only checks `elements` to recognise an old board.** |
 
 Each item is a nested `Y.Map`, not a JSON string. Two people changing different fields of the same
 item (one moves it, one changes its colour) then merge instead of one overwriting the other.
@@ -63,7 +65,7 @@ item (one moves it, one changes its colour) then merge instead of one overwritin
 ### Version check on load
 
 - `meta.schemaVersion` missing and `items` empty: a new board. The first client with write access
-  sets `schemaVersion: 2`.
+  sets `schemaVersion: 3`.
 - `meta.schemaVersion` missing and `elements` not empty: a version 1 board. The engine shows it
   as unsupported and writes nothing. This should not happen after the archive.
 - `meta.schemaVersion` higher than the client knows: the board opens read-only and asks the
@@ -286,29 +288,50 @@ In the browser:
   Images and PDF pages bring their asset entry with them. Both can be undone.
 - Live cursors and the laser travel only on the main document.
 
-## Tabs
+## Rooms and pages
 
-A board has one or more tabs (pages). The list is the locked layer's `tabs` map:
+The locked layer stores top-level rooms in `rooms` and the pages inside them in `tabs`.
+Only tutors and admins may add or remove rooms and pages. `Main room` is implicit for older
+documents and is always first and cannot be removed.
+
+Room entries in `rooms` have this shape:
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | Room label, up to 40 characters |
+| `z` | string | Fractional index: room order |
+| `kind` | string | `"whiteboard"` or `"app"` |
+| `app` | string, optional | App-room identifier; currently `"calculator"` |
+| `createdBy`, `createdAt` | | Author and creation time |
+
+Page entries in `tabs` have this shape:
 
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | Up to 40 characters |
-| `z` | string | Fractional index: the tab order |
-| `kind` | string, optional | Missing or `"board"` for whiteboard/PDF tabs; `"app"` for an app tab |
-| `app` | string, optional | App identifier when `kind` is `"app"`; currently `"calculator"` |
+| `z` | string | Fractional index: order within the room |
+| `roomId` | string, optional | Owning room; missing means `Main room` |
+| `kind` | string, optional | Missing or `"board"` for a whiteboard/PDF page |
 | `pdfId` | string, optional | Set on tabs made by "each page on its own tab" |
 | `createdBy`, `createdAt` | | As for items |
 
-- A board with an empty `tabs` map has one tab, `"main"`, called "Page 1". It holds every item
-  written before tabs existed. The first change to the list writes `"main"` into the map.
-- Each item's `tab` says where it is. The engine shows only the current tab's items; new items go on
-  the current tab. Items whose tab no longer exists are not shown.
-- Tutors and admins add ("+" → Blank whiteboard page), rename (double-click) and delete (x) tabs. The last tab can't be
-  deleted. Everyone else can switch tabs, except while following in Leading Mode.
-- Each person's tab and camera are their own (not saved). The camera is remembered per tab.
-- App tabs use the same locked `tabs` map and host-only write permission as board tabs. The Calculator
-  tab stores only its kind and app identifier; expressions, results and history stay local in each
-  browser and are not synchronized.
+- All old board and PDF tabs without `roomId` are read as pages of `Main room`; old drawings whose
+  item tab is `"main"` remain on its first page. Existing Calculator entries with `kind: "app"` are
+  read as app rooms, so old saved sessions remain usable.
+- The default Main-room page is `"main"` / `"Page 1"` and is materialized in `tabs` the first time a
+  page list is edited. New whiteboard rooms are created with their own first page.
+- Each item's `tab` identifies its page. Only the current room's current page is shown; new items
+  go on that page. PDF and image imports stay in the current room rather than creating a room.
+- Tutors and admins can create rooms from the top-bar `+`, add pages from the board pager, and close
+  non-Main rooms. Closing a whiteboard room deletes its pages and content; closing any room returns
+  participants to Main room. Students can switch rooms/pages when not following, but cannot create
+  or close them.
+- Each person's active room/page and camera are local (not saved). Leading Mode's existing viewport
+  target string resolves to either a page id or an app-room id, so followers follow both room and
+  page changes without changing the Leading Mode payload.
+- Calculator is an app room (`kind: "app"`, `app: "calculator"`). Its shared room entry is persisted
+  in the locked document; each browser keeps its expression, result, angle mode and expanded-key
+  state locally. Closing the room or leaving the class clears that local state.
 
 ## Leading Mode
 

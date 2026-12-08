@@ -1,6 +1,9 @@
 import {
   Bookmark,
   Ban,
+  Check,
+  ChevronDown,
+  ChevronRight,
   Eye,
   FilePlus2,
   ImagePlus,
@@ -8,8 +11,8 @@ import {
   Navigation,
   Search,
   SlidersHorizontal,
-  SquarePlus,
   Upload,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -22,6 +25,7 @@ import {
   type RefObject,
 } from "react";
 import type { EngineSnapshot, StylePatch } from "../engine/BoardEngine";
+import { MAIN_ROOM_ID, type BoardRoom } from "../model/schema";
 import type { BoardConnectionStatus } from "../sync/useBoardConnection";
 import type { ToolId } from "../tools/types";
 import {
@@ -34,10 +38,10 @@ import {
   TOOLBAR,
   type ToolbarEntry,
 } from "./toolbarConfig";
-import type { AddOptions } from "./TabBar";
 import { IMAGE_TYPES } from "./useBoardImport";
 
 type PanelId = "style" | "shapes" | "zoom" | "size" | "pen" | "highlighter" | "upload";
+type UploadOptions = { pdf: boolean; image: boolean };
 
 type ToolbarProps = {
   snapshot: EngineSnapshot;
@@ -54,13 +58,20 @@ type ToolbarProps = {
   onZoomOut(): void;
   onZoomReset(): void;
   onZoomFit(): void;
-  /** What the Add page and Upload buttons offer this person. */
-  addOptions: AddOptions;
-  onAddPage(): void;
+  /** What the Upload button offers this person. */
+  addOptions: UploadOptions;
   onAddPdf(file: File): void;
   onAddImage(file: File): void;
   /** Leading Mode is following someone: shown as a label. */
   followingName?: string | null;
+  activeRoomId: string;
+  rooms: readonly BoardRoom[];
+  canManageRooms: boolean;
+  roomSwitchLocked: boolean;
+  onSelectRoom(id: string): void;
+  onCloseRoom(id: string): void;
+  onAddWhiteboardRoom(): string | null | undefined;
+  onAddCalculatorRoom(): string | null | undefined;
 };
 
 /** Keeps focus where it is (e.g. in a text box being typed in). */
@@ -83,6 +94,9 @@ export function Toolbar(props: ToolbarProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const roomMenuRef = useRef<HTMLDivElement>(null);
+  const [roomMenuOpen, setRoomMenuOpen] = useState(false);
+  const [newRoomOpen, setNewRoomOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -105,6 +119,28 @@ export function Toolbar(props: ToolbarProps) {
       window.removeEventListener("resize", onResize);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!roomMenuOpen) return;
+    const close = (event: Event) => {
+      if (!roomMenuRef.current?.contains(event.target as Node)) {
+        setRoomMenuOpen(false);
+        setNewRoomOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setRoomMenuOpen(false);
+        setNewRoomOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", close, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [roomMenuOpen]);
 
   // Close panels that no longer apply, e.g. after editing is turned off.
   useEffect(() => {
@@ -140,6 +176,31 @@ export function Toolbar(props: ToolbarProps) {
   const shapesEntry = TOOLBAR.flat().find((entry) => entry.kind === "shapes");
   const shapeTools = shapesEntry?.kind === "shapes" ? shapesEntry.sections.flatMap((section) => section.tools) : [];
   const activeShape = shapeTools.find((tool) => tool.id === snapshot.tool);
+  const activeRoomName = props.rooms.find((room) => room.id === props.activeRoomId)?.name ?? "Main room";
+  const calculatorExists = props.rooms.some((room) => room.kind === "app" && room.app === "calculator");
+
+  function chooseRoom(id: string) {
+    props.onSelectRoom(id);
+    setRoomMenuOpen(false);
+    setNewRoomOpen(false);
+  }
+
+  function createRoom(kind: "whiteboard" | "calculator") {
+    if (kind === "whiteboard") props.onAddWhiteboardRoom();
+    else props.onAddCalculatorRoom();
+    setRoomMenuOpen(false);
+    setNewRoomOpen(false);
+  }
+
+  function closeRoom(room: BoardRoom) {
+    if (
+      room.kind === "whiteboard" &&
+      !window.confirm(`Delete "${room.name}" and all of its pages? Everyone will return to Main room.`)
+    ) {
+      return;
+    }
+    props.onCloseRoom(room.id);
+  }
 
   function renderEntry(entry: ToolbarEntry, key: string): ReactNode {
     switch (entry.kind) {
@@ -265,21 +326,6 @@ export function Toolbar(props: ToolbarProps) {
           </button>
         );
       }
-      case "addPage":
-        if (!props.addOptions.page) return null;
-        return (
-          <button
-            aria-label="Add page"
-            className="tb-button"
-            disabled={!snapshot.editable}
-            key={key}
-            onClick={props.onAddPage}
-            title="Add a blank page"
-            type="button"
-          >
-            <SquarePlus aria-hidden="true" size={19} />
-          </button>
-        );
       case "size":
         return (
           <button
@@ -518,6 +564,85 @@ export function Toolbar(props: ToolbarProps) {
         <span aria-label="Tuteria" className="tb-phone-brand">
           <Bookmark aria-hidden="true" size={20} />
         </span>
+        <div className="tb-phone-room-switcher" ref={roomMenuRef}>
+          <button
+            aria-expanded={roomMenuOpen}
+            aria-haspopup="menu"
+            className="tb-phone-room-trigger"
+            onClick={() => {
+              setRoomMenuOpen((isOpen) => !isOpen);
+              setNewRoomOpen(false);
+            }}
+            type="button"
+          >
+            <span>{activeRoomName}</span>
+            <ChevronDown aria-hidden="true" size={14} />
+          </button>
+          {roomMenuOpen && (
+            <div aria-label="Rooms" className="tb-phone-room-menu" role="menu">
+              {props.rooms.map((room) => (
+                <div className="tb-phone-room-row" key={room.id}>
+                  <button
+                    aria-current={room.id === props.activeRoomId ? "page" : undefined}
+                    className="tb-phone-room-item"
+                    disabled={
+                      props.roomSwitchLocked ||
+                      (room.id === props.activeRoomId &&
+                        (room.kind !== "app" || snapshot.tab === room.id))
+                    }
+                    onClick={() => chooseRoom(room.id)}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span>{room.name}</span>
+                    {room.id === props.activeRoomId && <Check aria-hidden="true" size={15} />}
+                  </button>
+                  {props.canManageRooms && room.id !== MAIN_ROOM_ID && (
+                    <button
+                      aria-label={`Close ${room.name}`}
+                      className="tb-phone-room-close"
+                      onClick={() => closeRoom(room)}
+                      type="button"
+                    >
+                      <X aria-hidden="true" size={13} />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {props.canManageRooms && (
+                <>
+                  <div className="tb-phone-room-divider" />
+                  <button
+                    aria-expanded={newRoomOpen}
+                    className="tb-phone-room-item"
+                    disabled={props.roomSwitchLocked}
+                    onClick={() => setNewRoomOpen((isOpen) => !isOpen)}
+                    role="menuitem"
+                    type="button"
+                  >
+                    <span>New room</span>
+                    <ChevronRight aria-hidden="true" size={15} />
+                  </button>
+                  {newRoomOpen && (
+                    <div className="tb-phone-room-submenu">
+                      <button onClick={() => createRoom("whiteboard")} role="menuitem" type="button">
+                        New whiteboard
+                      </button>
+                      <button
+                        disabled={calculatorExists}
+                        onClick={() => createRoom("calculator")}
+                        role="menuitem"
+                        type="button"
+                      >
+                        Calculator{calculatorExists ? " · Already open" : ""}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
         <div className="tb-tools-scroll">
           {groups.map((group, index) => (
             <div className="tb-group" key={index}>
