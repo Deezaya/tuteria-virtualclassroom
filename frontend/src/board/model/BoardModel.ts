@@ -6,18 +6,25 @@ import {
   DEFAULT_TAB_ID,
   DEFAULT_TAB_NAME,
   LEGACY_ROOT_ELEMENTS,
+  MAIN_ROOM_ID,
+  MAIN_ROOM_NAME,
+  MAX_ROOM_NAME,
   MAX_TAB_NAME,
+  compareRooms,
   readAsset,
   readItem,
   readLeading,
+  readRoom,
   readTab,
   ROOT_ASSETS,
   ROOT_ITEMS,
   ROOT_META,
+  ROOT_ROOMS,
   ROOT_TABS,
   SCHEMA_VERSION,
   type BoardAsset,
   type BoardItem,
+  type BoardRoom,
   type BoardTab,
   type ItemMap,
   type Leading,
@@ -27,7 +34,7 @@ import {
 export const LOCAL_ORIGIN = { source: "local-board-edit" };
 
 /**
- * "pending": not synced yet. "ok": version 2 or empty.
+ * "pending": not synced yet. "ok": version 3 or an older supported layout.
  * "legacy": a version 1 board from the old Excalidraw whiteboard, not yet
  * archived; shown as unsupported. "newer": made by a newer client.
  */
@@ -60,8 +67,10 @@ export class BoardModel {
   private readonly items: Y.Map<ItemMap>;
   private readonly assets: Y.Map<Y.Map<unknown>>;
   private readonly tabs: Y.Map<Y.Map<unknown>>;
+  private readonly rooms: Y.Map<Y.Map<unknown>>;
   private readonly cache = new Map<string, BoardItem>();
-  private sortedTabs: BoardTab[] | null = null;
+  private readonly sortedTabs = new Map<string, BoardTab[]>();
+  private sortedRooms: BoardRoom[] | null = null;
   private leading: Leading | null | undefined = undefined;
   /** New items go on this tab. */
   private activeTab = DEFAULT_TAB_ID;
@@ -75,6 +84,7 @@ export class BoardModel {
   private readonly onDeepChange: (events: Array<Y.YEvent<any>>) => void;
   private readonly onAssetsChange: () => void;
   private readonly onTabsChange: () => void;
+  private readonly onRoomsChange: () => void;
   private readonly onMetaChange: () => void;
   private readonly onHistoryChange: () => void;
 
@@ -85,9 +95,10 @@ export class BoardModel {
     this.items = doc.getMap<ItemMap>(ROOT_ITEMS);
     this.assets = doc.getMap<Y.Map<unknown>>(ROOT_ASSETS);
     this.tabs = doc.getMap<Y.Map<unknown>>(ROOT_TABS);
+    this.rooms = doc.getMap<Y.Map<unknown>>(ROOT_ROOMS);
     // Gestures call endStep() at their start and end, so one stroke or one
     // move is exactly one undo step however long it takes.
-    this.undoManager = new Y.UndoManager([this.items, this.tabs], {
+    this.undoManager = new Y.UndoManager([this.items, this.tabs, this.rooms], {
       captureTimeout: Number.MAX_SAFE_INTEGER,
       trackedOrigins: new Set([LOCAL_ORIGIN]),
     });
@@ -110,10 +121,17 @@ export class BoardModel {
     this.assets.observeDeep(this.onAssetsChange);
 
     this.onTabsChange = () => {
-      this.sortedTabs = null;
+      this.sortedTabs.clear();
+      this.sortedRooms = null;
       this.emit();
     };
     this.tabs.observeDeep(this.onTabsChange);
+
+    this.onRoomsChange = () => {
+      this.sortedRooms = null;
+      this.emit();
+    };
+    this.rooms.observeDeep(this.onRoomsChange);
 
     this.onMetaChange = () => {
       this.leading = undefined;
@@ -131,6 +149,7 @@ export class BoardModel {
     this.items.unobserveDeep(this.onDeepChange);
     this.assets.unobserveDeep(this.onAssetsChange);
     this.tabs.unobserveDeep(this.onTabsChange);
+    this.rooms.unobserveDeep(this.onRoomsChange);
     this.meta.unobserve(this.onMetaChange);
     this.undoManager.destroy();
     this.listeners.clear();
@@ -169,20 +188,71 @@ export class BoardModel {
     return map ? readAsset(id, map) : null;
   }
 
-  /**
-   * The board's tabs in order. A board with no tab list has one tab,
-   * DEFAULT_TAB_ID, which holds every item written before tabs existed.
-   */
-  getTabs(): readonly BoardTab[] {
-    if (!this.sortedTabs) {
-      const tabs: BoardTab[] = [];
-      this.tabs.forEach((map, id) => tabs.push(readTab(id, map)));
-      this.sortedTabs =
-        tabs.length > 0
-          ? tabs.sort(compareTabs)
-          : [{ id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", pdfId: null }];
+  /** Pages in a room. Tabs written before room scoping belong to Main room. */
+  getTabs(roomId = MAIN_ROOM_ID): readonly BoardTab[] {
+    const cached = this.sortedTabs.get(roomId);
+    if (cached) return cached;
+    const tabs: BoardTab[] = [];
+    this.tabs.forEach((map, id) => {
+      const tab = readTab(id, map);
+      if (tab.kind !== "app" && tab.roomId === roomId) tabs.push(tab);
+    });
+    const result = tabs.length > 0
+      ? tabs.sort(compareTabs)
+      : roomId === MAIN_ROOM_ID
+        ? [{
+            id: DEFAULT_TAB_ID,
+            name: DEFAULT_TAB_NAME,
+            z: "",
+            roomId: MAIN_ROOM_ID,
+            kind: "board" as const,
+            app: null,
+            pdfId: null,
+          }]
+        : [];
+    this.sortedTabs.set(roomId, result);
+    return result;
+  }
+
+  /** Rooms in display order, synthesizing Main room for older documents. */
+  getRooms(): readonly BoardRoom[] {
+    if (this.sortedRooms) return this.sortedRooms;
+    const rooms: BoardRoom[] = [];
+    const roomIds = new Set<string>();
+    this.rooms.forEach((map, id) => {
+      rooms.push(readRoom(id, map));
+      roomIds.add(id);
+    });
+    if (!roomIds.has(MAIN_ROOM_ID)) {
+      rooms.push({
+        id: MAIN_ROOM_ID,
+        name: MAIN_ROOM_NAME,
+        z: "",
+        kind: "whiteboard",
+        app: null,
+      });
     }
-    return this.sortedTabs;
+    this.tabs.forEach((map, id) => {
+      if (map.get("kind") !== "app" || roomIds.has(id)) return;
+      const legacy = readTab(id, map);
+      rooms.push({ id, name: legacy.name, z: legacy.z, kind: "app", app: legacy.app });
+      roomIds.add(id);
+    });
+    this.sortedRooms = rooms.sort(compareRooms);
+    return this.sortedRooms;
+  }
+
+  getRoom(id: string): BoardRoom | undefined {
+    return this.getRooms().find((room) => room.id === id);
+  }
+
+  /** Resolve a Leading Mode target, which may be an app room or a page. */
+  getRoomForTarget(target: string): BoardRoom | undefined {
+    const room = this.getRoom(target);
+    if (room?.kind === "app") return room;
+    return this.getRooms().find((candidate) =>
+      this.getTabs(candidate.id).some((tab) => tab.id === target),
+    );
   }
 
   /** Leading Mode: who leads, or null when it is off. */
@@ -205,7 +275,7 @@ export class BoardModel {
 
   /**
    * Checks the layout version once the document has synced. A client that
-   * may write marks an empty board as version 2.
+   * may write marks an empty board as version 3.
    */
   checkSchema(canWrite: boolean): SchemaStatus {
     const version = this.meta.get("schemaVersion");
@@ -230,13 +300,18 @@ export class BoardModel {
     this.activeTab = tab;
   }
 
-  /** Adds a tab (after `after`, or at the end) and returns its id. */
-  addTab(name: string, pdfId: string | null = null, after?: string): string {
+  /** Adds a page to a room (after `after`, or at the end) and returns its id. */
+  addTab(
+    name: string,
+    pdfId: string | null = null,
+    after?: string,
+    roomId = MAIN_ROOM_ID,
+  ): string {
     const id = crypto.randomUUID();
     const map = new Y.Map<unknown>();
     this.doc.transact(() => {
-      this.materializeTabs();
-      const tabs = this.getTabs();
+      this.materializeMainTab();
+      const tabs = this.getTabs(roomId);
       const index = after ? tabs.findIndex((tab) => tab.id === after) : -1;
       const before = index >= 0 ? tabs[index] : tabs[tabs.length - 1];
       const next = index >= 0 ? tabs[index + 1] : undefined;
@@ -244,6 +319,8 @@ export class BoardModel {
       const high = next && isValidKey(next.z) && (low === null || next.z > low) ? next.z : null;
       map.set("name", cleanTabName(name));
       map.set("z", keyBetween(low, high));
+      map.set("kind", "board");
+      map.set("roomId", roomId);
       if (pdfId) map.set("pdfId", pdfId);
       map.set("createdBy", this.participantId);
       map.set("createdAt", Date.now());
@@ -252,10 +329,36 @@ export class BoardModel {
     return id;
   }
 
+  addRoom(name: string, kind: BoardRoom["kind"], app: string | null = null): string {
+    const id = crypto.randomUUID();
+    const map = new Y.Map<unknown>();
+    this.doc.transact(() => {
+      const existing = this.getRooms().filter((room) => room.id !== MAIN_ROOM_ID);
+      const last = existing[existing.length - 1];
+      const low = last && isValidKey(last.z) ? last.z : null;
+      map.set("name", cleanRoomName(name));
+      map.set("z", keyBetween(low, null));
+      map.set("kind", kind);
+      if (kind === "app" && app) map.set("app", app);
+      map.set("createdBy", this.participantId);
+      map.set("createdAt", Date.now());
+      this.rooms.set(id, map);
+    }, LOCAL_ORIGIN);
+    return id;
+  }
+
+  deleteRoom(id: string): void {
+    if (id === MAIN_ROOM_ID) return;
+    this.doc.transact(() => {
+      this.rooms.delete(id);
+      if (this.tabs.get(id)?.get("kind") === "app") this.tabs.delete(id);
+    }, LOCAL_ORIGIN);
+  }
+
   renameTab(id: string, name: string): void {
     const clean = cleanTabName(name);
     this.doc.transact(() => {
-      this.materializeTabs();
+      this.materializeMainTab();
       const map = this.tabs.get(id);
       if (map && map.get("name") !== clean) map.set("name", clean);
     }, LOCAL_ORIGIN);
@@ -264,7 +367,6 @@ export class BoardModel {
   /** Removes tabs from the list. Their items are deleted separately. */
   deleteTabs(ids: Iterable<string>): void {
     this.doc.transact(() => {
-      this.materializeTabs();
       for (const id of ids) this.tabs.delete(id);
     }, LOCAL_ORIGIN);
   }
@@ -443,16 +545,23 @@ export class BoardModel {
 
   // ---- internals ----
 
-  /** Writes the implicit first tab, so the list can change without losing it. */
-  private materializeTabs(): void {
-    if (this.tabs.size > 0) return;
+  /** Writes the implicit Main-room page before the first page-list edit. */
+  private materializeMainTab(): void {
+    let hasMainPage = false;
+    this.tabs.forEach((map) => {
+      const tab = readTab("", map);
+      if (tab.kind !== "app" && tab.roomId === MAIN_ROOM_ID) hasMainPage = true;
+    });
+    if (hasMainPage) return;
     const map = new Y.Map<unknown>();
     map.set("name", DEFAULT_TAB_NAME);
     map.set("z", keyBetween(null, null));
+    map.set("kind", "board");
+    map.set("roomId", MAIN_ROOM_ID);
     map.set("createdBy", this.participantId);
     map.set("createdAt", Date.now());
     this.tabs.set(DEFAULT_TAB_ID, map);
-    this.sortedTabs = null;
+    this.sortedTabs.clear();
   }
 
   private nextZ(): string {
@@ -478,6 +587,10 @@ export class BoardModel {
 
 function cleanTabName(name: string): string {
   return name.replace(/\s+/g, " ").trim().slice(0, MAX_TAB_NAME) || "Page";
+}
+
+function cleanRoomName(name: string): string {
+  return name.replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME) || "Whiteboard";
 }
 
 function sameNumbers(a: unknown[], b: unknown[]): boolean {
