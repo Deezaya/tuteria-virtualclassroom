@@ -672,3 +672,162 @@ export function createAiImage(description: string): Promise<GeneratedPng> {
     body: JSON.stringify({ description }),
   });
 }
+
+export type QuizQuestionInput = {
+  question: string;
+  options: [string, string, string, string];
+  answerIndex: number;
+  explanation?: string;
+};
+
+export type QuizInput = {
+  title: string;
+  questions: QuizQuestionInput[];
+};
+
+export type SavedQuiz = {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  questions: Array<QuizQuestionInput & { id: string; position: number; explanation: string | null }>;
+};
+
+export type PublicQuizRun = {
+  id: string;
+  title: string;
+  status: "ready" | "active";
+  currentQuestion: number;
+  questionCount: number;
+  showResults: boolean;
+  question: {
+    question: string;
+    options: string[];
+    answerIndex?: number;
+    explanation?: string | null;
+  } | null;
+  myAnswers: Array<{ questionIndex: number; selectedOptionIndex: number }>;
+};
+
+export type QuizRunResults = {
+  id: string;
+  title: string;
+  status: "ready" | "active" | "ended";
+  currentQuestion: number;
+  showResults: boolean;
+  answeredCount: number;
+  participantCount: number;
+  questions: Array<{
+    question: string;
+    options: string[];
+    answerIndex: number;
+    explanation: string | null;
+    correctCount: number;
+    answeredCount: number;
+    answers: Array<{
+      displayName: string;
+      selectedOptionIndex: number;
+      isCorrect: boolean;
+      submittedAt: string;
+    }>;
+  }>;
+};
+
+export function getSpaceQuizzes(spaceId: string): Promise<{ quizzes: SavedQuiz[] }> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/quizzes`);
+}
+
+export function createSpaceQuiz(
+  spaceId: string,
+  input: QuizInput,
+): Promise<{ quiz: SavedQuiz }> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/quizzes`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateSpaceQuiz(
+  spaceId: string,
+  quizId: string,
+  input: QuizInput,
+): Promise<{ quiz: SavedQuiz }> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/quizzes/${encodeURIComponent(quizId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function duplicateSpaceQuiz(
+  spaceId: string,
+  quizId: string,
+): Promise<{ quiz: SavedQuiz }> {
+  return request(
+    `/spaces/${encodeURIComponent(spaceId)}/quizzes/${encodeURIComponent(quizId)}/duplicate`,
+    { method: "POST" },
+  );
+}
+
+export function deleteSpaceQuiz(spaceId: string, quizId: string): Promise<{ deleted: boolean }> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/quizzes/${encodeURIComponent(quizId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function launchQuiz(
+  sessionId: string,
+  quizId: string,
+): Promise<{ run: { id: string; sessionId: string } }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(quizId)}/launch`,
+    { method: "POST" },
+  );
+}
+
+export function getActiveQuiz(
+  sessionId: string,
+): Promise<{ run: PublicQuizRun | null }> {
+  return request(`/sessions/${encodeURIComponent(sessionId)}/quizzes/active`);
+}
+
+export type QuizControlAction =
+  | "start"
+  | "next"
+  | "show-results"
+  | "hide-results"
+  | "end";
+
+export function controlQuiz(
+  sessionId: string,
+  runId: string,
+  action: QuizControlAction,
+): Promise<{ run: { id: string } }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/control`,
+    { method: "POST", body: JSON.stringify({ action }) },
+  );
+}
+
+export function submitQuizAnswer(
+  sessionId: string,
+  runId: string,
+  questionIndex: number,
+  selectedOptionIndex: number,
+): Promise<{ answer: { questionIndex: number; selectedOptionIndex: number } }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/answers`,
+    {
+      method: "POST",
+      body: JSON.stringify({ questionIndex, selectedOptionIndex }),
+    },
+  );
+}
+
+export function getQuizResults(
+  sessionId: string,
+  runId: string,
+): Promise<{ results: QuizRunResults }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/results`,
+  );
+}

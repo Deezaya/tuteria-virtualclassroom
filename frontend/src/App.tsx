@@ -144,6 +144,8 @@ import {
   type SessionTimerSnapshot,
 } from "./api/client";
 import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
+import { QuizLibrary } from "./quizzes/QuizLibrary";
+import { QuizRunPanel } from "./quizzes/QuizRunPanel";
 import { clearGuestToken } from "./api/guestToken";
 import { connectTicketedEventSource } from "./api/ticketedEventSource";
 import { useAuth } from "./auth/AuthProvider";
@@ -1809,6 +1811,7 @@ function RoomTestControls({
   const timerSnapshotRef = useRef(timerSnapshot);
   const serverClockOffsetRef = useRef(0);
   const [localNow, setLocalNow] = useState(() => Date.now());
+  const [quizRefreshVersion, setQuizRefreshVersion] = useState(0);
   const [timerToast, setTimerToast] = useState("");
   const timerToastRef = useRef<number | null>(null);
   const notifiedTimerRef = useRef<string | null>(null);
@@ -2051,7 +2054,15 @@ function RoomTestControls({
     const closeEvents = connectTicketedEventSource(
       () => getSessionEventsTicket(sessionId),
       (ticket) => getSessionEventsUrl(sessionId, ticket),
-      (events) => events.addEventListener("timer-changed", handleTimerChanged),
+      (events) => {
+        events.addEventListener("timer-changed", handleTimerChanged);
+        events.addEventListener("open", () => {
+          if (active) setQuizRefreshVersion((version) => version + 1);
+        });
+        events.addEventListener("quiz-changed", () => {
+          if (active) setQuizRefreshVersion((version) => version + 1);
+        });
+      },
     );
     getSessionTimer(sessionId)
       .then((snapshot) => {
@@ -5036,10 +5047,11 @@ function RoomTestControls({
               </section>
               <section className="classroom-resource-section">
                 <h3>QUIZZES</h3>
-                <button className="classroom-resource-new-quiz" disabled title="Coming soon" type="button">
-                  New quiz
-                  <span>Coming soon</span>
-                </button>
+                <QuizLibrary
+                  onRunChanged={() => setQuizRefreshVersion((version) => version + 1)}
+                  sessionId={sessionId}
+                  spaceId={spaceId}
+                />
               </section>
             </div>
           </aside>
@@ -5052,6 +5064,12 @@ function RoomTestControls({
             onClose={() => setAiAssistantKind(null)}
           />
         )}
+
+        <QuizRunPanel
+          classRole={classRole}
+          refreshVersion={quizRefreshVersion}
+          sessionId={sessionId}
+        />
 
         {isPhone && floatingReactions.length > 0 && (
           <div aria-hidden="true" className="classroom-phone-reactions">

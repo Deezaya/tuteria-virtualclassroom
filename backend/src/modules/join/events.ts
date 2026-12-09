@@ -9,7 +9,8 @@ export type SessionTimer = {
 };
 export type SessionEvent =
   | { type: "session-ended" }
-  | { type: "timer-changed"; timer: SessionTimer | null; serverNow: string };
+  | { type: "timer-changed"; timer: SessionTimer | null; serverNow: string }
+  | { type: "quiz-changed"; runId: string };
 
 const joinEvents = new EventEmitter();
 joinEvents.setMaxListeners(0);
