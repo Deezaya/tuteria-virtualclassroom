@@ -278,6 +278,8 @@ export type VideoPlaybackState = {
   state: "playing" | "paused";
   position: number;
   updatedAt: number;
+  clientId: string;
+  revision: number;
 };
 
 export type BoardPage =
@@ -312,6 +314,8 @@ export function readTab(id: string, map: Y.Map<unknown>): BoardTab {
       const state = (playback as Record<string, unknown>).state;
       const position = (playback as Record<string, unknown>).position;
       const updatedAt = (playback as Record<string, unknown>).updatedAt;
+      const clientId = (playback as Record<string, unknown>).clientId;
+      const revision = (playback as Record<string, unknown>).revision;
       page = {
         type: "video",
         provider: "youtube",
@@ -323,6 +327,10 @@ export function readTab(id: string, map: Y.Map<unknown>): BoardTab {
             : 0,
           updatedAt: typeof updatedAt === "number" && Number.isFinite(updatedAt)
             ? updatedAt
+            : 0,
+          clientId: typeof clientId === "string" ? clientId : "",
+          revision: typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0
+            ? revision
             : 0,
         },
       };

@@ -45,6 +45,19 @@ function states(provider: HocuspocusProvider | null): Map<number, unknown> {
   return (provider?.awareness?.getStates() as Map<number, unknown> | undefined) ?? new Map();
 }
 
+/** The active page announced by a tutor or admin on the main board awareness. */
+export function findTutorTab(provider: HocuspocusProvider | null): string | null {
+  for (const state of states(provider).values()) {
+    if (!isRecord(state) || !isRecord(state.user)) continue;
+    if (state.user.role !== "tutor" && state.user.role !== "admin") continue;
+    if (typeof state.tab === "string") return state.tab;
+    if (isRecord(state.viewport) && typeof state.viewport.tab === "string") {
+      return state.viewport.tab;
+    }
+  }
+  return null;
+}
+
 /** Other people's cursors and laser trails on one tab. */
 export function readPresence(
   ownClientId: number,
