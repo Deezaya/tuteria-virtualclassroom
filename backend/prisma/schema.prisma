@@ -30,6 +30,12 @@ enum ParticipantStatus {
   removed
 }
 
+enum QuizRunStatus {
+  ready
+  active
+  ended
+}
+
 model User {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email          String   @unique
@@ -39,6 +45,7 @@ model User {
   createdAt      DateTime @default(now())
   spaces         Space[]
   participants   Participant[]
+  createdQuizzes Quiz[]   @relation("QuizCreator")
 
   @@map("users")
 }
@@ -54,6 +61,7 @@ model Space {
   lastUsedAt        DateTime?
   sessions          Session[]
   chatMessages      ChatMessage[]
+  quizzes           Quiz[]
 
   @@index([creatorId])
   @@index([name])
@@ -73,6 +81,7 @@ model Session {
   eventStreamTickets EventStreamTicket[]
   chatMessages  ChatMessage[]
   breakoutRooms BreakoutRoom[]
+  quizRuns      QuizRun[]
 
   @@index([spaceId, endedAt])
   @@index([spaceId, startedAt])
@@ -96,6 +105,7 @@ model Participant {
   breakoutRoomId String?      @db.Uuid
   breakoutRoom   BreakoutRoom? @relation(fields: [breakoutRoomId], references: [id], onDelete: SetNull)
   chatMessages ChatMessage[]
+  quizAnswers  QuizAnswer[]
   eventStreamTickets EventStreamTicket[]
 
   @@index([sessionId, status])
@@ -158,4 +168,70 @@ model ChatMessage {
 
   @@index([spaceId, createdAt])
   @@map("chat_messages")
+}
+
+model Quiz {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spaceId     String         @db.Uuid
+  space       Space          @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  createdById String         @db.Uuid
+  createdBy   User           @relation("QuizCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  title       String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  questions   QuizQuestion[]
+  runs        QuizRun[]
+
+  @@index([spaceId, updatedAt])
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quizId      String   @db.Uuid
+  quiz        Quiz     @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  position    Int
+  question    String
+  options     String[]
+  answerIndex Int
+  explanation String?
+
+  @@unique([quizId, position])
+  @@map("quiz_questions")
+}
+
+model QuizRun {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId         String        @db.Uuid
+  session           Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  quizId            String?       @db.Uuid
+  quiz              Quiz?         @relation(fields: [quizId], references: [id], onDelete: SetNull)
+  title             String
+  questionsSnapshot Json
+  status            QuizRunStatus @default(ready)
+  currentQuestion   Int           @default(0)
+  showResults       Boolean       @default(false)
+  createdAt         DateTime      @default(now())
+  startedAt         DateTime?
+  endedAt           DateTime?
+  answers           QuizAnswer[]
+
+  @@index([sessionId, status, createdAt])
+  @@map("quiz_runs")
+}
+
+model QuizAnswer {
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId                String      @db.Uuid
+  run                  QuizRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  participantId        String      @db.Uuid
+  participant          Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  questionIndex        Int
+  selectedOptionIndex Int
+  isCorrect            Boolean     @map("is_correct")
+  submittedAt          DateTime    @default(now())
+
+  @@unique([runId, questionIndex, participantId])
+  @@index([runId, questionIndex])
+  @@map("quiz_answers")
 }
