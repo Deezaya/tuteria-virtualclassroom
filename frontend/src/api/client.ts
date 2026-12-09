@@ -620,3 +620,55 @@ export function getCurrentUser(): Promise<UserResponse> {
 export function logout(): Promise<{ message: string }> {
   return request<{ message: string }>("/auth/logout", { method: "POST" });
 }
+
+export type LearningResourceKind = "lesson notes" | "worksheet" | "summary";
+
+export type LearningResourceRequest = {
+  kind: LearningResourceKind;
+  topic: string;
+  classLevel: string;
+};
+
+export type QuizGenerationRequest = {
+  topic: string;
+  questionCount: number;
+  difficulty: "easy" | "medium" | "hard";
+};
+
+export type GeneratedQuiz = {
+  title: string;
+  questions: Array<{
+    question: string;
+    options: [string, string, string, string];
+    answerIndex: number;
+    explanation: string;
+  }>;
+};
+
+export type GeneratedPng = {
+  mimeType: "image/png";
+  data: string;
+};
+
+export function createLearningResource(
+  input: LearningResourceRequest,
+): Promise<{ text: string }> {
+  return request<{ text: string }>("/ai/learning-resource", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createAiQuiz(input: QuizGenerationRequest): Promise<{ quiz: GeneratedQuiz }> {
+  return request<{ quiz: GeneratedQuiz }>("/ai/quiz", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createAiImage(description: string): Promise<GeneratedPng> {
+  return request<GeneratedPng>("/ai/image", {
+    method: "POST",
+    body: JSON.stringify({ description }),
+  });
+}

@@ -12,6 +12,7 @@ import { boardRoutes } from "./modules/boards/routes.js";
 import { boardUploadRoutes } from "./modules/boards/uploads.js";
 import { breakoutRoutes } from "./modules/breakouts/routes.js";
 import { chatRoutes } from "./modules/chat/routes.js";
+import { aiRoutes } from "./modules/ai/routes.js";
 import { inviteRoutes } from "./modules/invites/routes.js";
 import { joinRoutes } from "./modules/join/routes.js";
 import { livekitRoutes } from "./modules/livekit/routes.js";
@@ -110,6 +111,7 @@ export function buildApp() {
   app.register(boardUploadRoutes);
   app.register(breakoutRoutes);
   app.register(chatRoutes);
+  app.register(aiRoutes);
   app.register(sessionRoutes);
   app.register(sessionFeatureRoutes);
 
