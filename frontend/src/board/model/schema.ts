@@ -266,23 +266,86 @@ export type BoardTab = {
   roomId: string;
   /** Existing and PDF pages use "board"; shared app experiences use "app". */
   kind: "board" | "app";
+  /** Board pages may contain a shared external link or a YouTube player. */
+  page: BoardPage;
   /** Only present for app tabs. */
   app: string | null;
   /** Set on tabs made by "each page on its own tab", so the PDF can be removed from its tab. */
   pdfId: string | null;
 };
 
+export type VideoPlaybackState = {
+  state: "playing" | "paused";
+  position: number;
+  updatedAt: number;
+};
+
+export type BoardPage =
+  | { type: "board" }
+  | {
+      type: "video";
+      provider: "youtube";
+      videoId: string;
+      playback: VideoPlaybackState;
+    }
+  | { type: "link"; url: string; siteName: string };
+
 export function readTab(id: string, map: Y.Map<unknown>): BoardTab {
   const pdfId = map.get("pdfId");
   const kind = map.get("kind") === "app" ? "app" : "board";
   const app = map.get("app");
   const name = str(map, "name", "").trim();
+  const pageType = map.get("pageType");
+  let page: BoardPage = { type: "board" };
+
+  if (pageType === "video") {
+    const videoId = map.get("videoId");
+    const playback = map.get("playback");
+    if (
+      map.get("provider") === "youtube" &&
+      typeof videoId === "string" &&
+      /^[A-Za-z0-9_-]{11}$/.test(videoId) &&
+      typeof playback === "object" &&
+      playback !== null &&
+      !Array.isArray(playback)
+    ) {
+      const state = (playback as Record<string, unknown>).state;
+      const position = (playback as Record<string, unknown>).position;
+      const updatedAt = (playback as Record<string, unknown>).updatedAt;
+      page = {
+        type: "video",
+        provider: "youtube",
+        videoId,
+        playback: {
+          state: state === "playing" ? "playing" : "paused",
+          position: typeof position === "number" && Number.isFinite(position) && position >= 0
+            ? position
+            : 0,
+          updatedAt: typeof updatedAt === "number" && Number.isFinite(updatedAt)
+            ? updatedAt
+            : 0,
+        },
+      };
+    }
+  } else if (pageType === "link") {
+    const url = map.get("url");
+    const siteName = map.get("siteName");
+    if (
+      typeof url === "string" &&
+      url.startsWith("https://") &&
+      typeof siteName === "string"
+    ) {
+      page = { type: "link", url, siteName };
+    }
+  }
+
   return {
     id,
     name: (name || "Page").slice(0, MAX_TAB_NAME),
     z: str(map, "z", ""),
     roomId: str(map, "roomId", MAIN_ROOM_ID),
     kind,
+    page,
     app: kind === "app" && typeof app === "string" ? app : null,
     pdfId: typeof pdfId === "string" && pdfId ? pdfId : null,
   };

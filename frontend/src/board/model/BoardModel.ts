@@ -26,6 +26,8 @@ import {
   type BoardItem,
   type BoardRoom,
   type BoardTab,
+  type BoardPage,
+  type VideoPlaybackState,
   type ItemMap,
   type Leading,
 } from "./schema";
@@ -206,6 +208,7 @@ export class BoardModel {
             z: "",
             roomId: MAIN_ROOM_ID,
             kind: "board" as const,
+            page: { type: "board" as const },
             app: null,
             pdfId: null,
           }]
@@ -306,6 +309,7 @@ export class BoardModel {
     pdfId: string | null = null,
     after?: string,
     roomId = MAIN_ROOM_ID,
+    page: BoardPage = { type: "board" },
   ): string {
     const id = crypto.randomUUID();
     const map = new Y.Map<unknown>();
@@ -321,12 +325,43 @@ export class BoardModel {
       map.set("z", keyBetween(low, high));
       map.set("kind", "board");
       map.set("roomId", roomId);
+      if (page.type === "video") {
+        map.set("pageType", page.type);
+        map.set("provider", page.provider);
+        map.set("videoId", page.videoId);
+        map.set("playback", { ...page.playback });
+      } else if (page.type === "link") {
+        map.set("pageType", page.type);
+        map.set("url", page.url);
+        map.set("siteName", page.siteName);
+      }
       if (pdfId) map.set("pdfId", pdfId);
       map.set("createdBy", this.participantId);
       map.set("createdAt", Date.now());
       this.tabs.set(id, map);
     }, LOCAL_ORIGIN);
     return id;
+  }
+
+  setVideoPlayback(id: string, playback: VideoPlaybackState): void {
+    const map = this.tabs.get(id);
+    if (!map || map.get("pageType") !== "video") return;
+    map.set("playback", {
+      state: playback.state,
+      position: Math.max(0, playback.position),
+      updatedAt: playback.updatedAt,
+    });
+  }
+
+  resetTabPage(id: string): void {
+    const map = this.tabs.get(id);
+    if (!map) return;
+    this.doc.transact(() => {
+      for (const key of ["pageType", "provider", "videoId", "playback", "url", "siteName"]) {
+        map.delete(key);
+      }
+      map.set("name", "Page 1");
+    }, LOCAL_ORIGIN);
   }
 
   addRoom(name: string, kind: BoardRoom["kind"], app: string | null = null): string {
