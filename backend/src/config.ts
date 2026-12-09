@@ -25,6 +25,8 @@ const environmentSchema = z.object({
   R2_BUCKET_NAME: z.string().optional(),
   R2_ENDPOINT_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
+  GEMINI_TEXT_MODEL: z.string().trim().min(1).default("gemini-3.6-flash"),
+  GEMINI_IMAGE_MODEL: z.string().trim().min(1).default("gemini-nano-banana-2.1"),
 });
 
 const result = environmentSchema.safeParse(process.env);

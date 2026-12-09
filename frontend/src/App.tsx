@@ -143,6 +143,7 @@ import {
   type SessionTimer,
   type SessionTimerSnapshot,
 } from "./api/client";
+import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
 import { clearGuestToken } from "./api/guestToken";
 import { connectTicketedEventSource } from "./api/ticketedEventSource";
 import { useAuth } from "./auth/AuthProvider";
@@ -1740,6 +1741,7 @@ function RoomTestControls({
   const phoneVideoDragRef = useRef<PhoneVideoDrag | null>(null);
   const [addToClassOpen, setAddToClassOpen] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
+  const [aiAssistantKind, setAiAssistantKind] = useState<AiAssistantKind | null>(null);
   const [boardActions, setBoardActions] = useState<BoardResourceActions | null>(null);
   const resourceFileInputRef = useRef<HTMLInputElement>(null);
   const registerBoardActions = useCallback(
@@ -4962,21 +4964,24 @@ function RoomTestControls({
                 <ResourcePlaceholder
                   description="Lesson notes, worksheets, summaries"
                   icon={<FileText aria-hidden="true" size={18} />}
+                  onClick={() => setAiAssistantKind("learning-resource")}
+                  status={null}
                   title="Learning resource"
                 />
                 <ResourcePlaceholder
                   description="Questions with answers"
                   icon={<ClipboardList aria-hidden="true" size={18} />}
+                  onClick={() => setAiAssistantKind("quiz")}
+                  status={null}
                   title="Quiz"
                 />
                 <ResourcePlaceholder
                   description="Diagrams and illustrations"
                   icon={<Image aria-hidden="true" size={18} />}
+                  onClick={() => setAiAssistantKind("image")}
+                  status={null}
                   title="Image"
                 />
-                <p className="classroom-resource-note">
-                  Coming soon · Uses your organisation’s AI access. No personal account needed.
-                </p>
               </section>
               <section className="classroom-resource-section">
                 <h3>QUIZZES</h3>
@@ -4987,6 +4992,14 @@ function RoomTestControls({
               </section>
             </div>
           </aside>
+        )}
+
+        {isHostClassRole && aiAssistantKind && (
+          <AiAssistant
+            kind={aiAssistantKind}
+            onAddImage={(file) => boardActions?.importFile(file)}
+            onClose={() => setAiAssistantKind(null)}
+          />
         )}
 
         {isPhone && floatingReactions.length > 0 && (
