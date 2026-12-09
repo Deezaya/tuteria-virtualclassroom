@@ -350,6 +350,8 @@ export class BoardModel {
       state: playback.state,
       position: Math.max(0, playback.position),
       updatedAt: playback.updatedAt,
+      clientId: playback.clientId,
+      revision: playback.revision,
     });
   }
 

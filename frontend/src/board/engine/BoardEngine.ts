@@ -498,6 +498,14 @@ export class BoardEngine implements ToolHost {
     this.switchToRoom(id);
   }
 
+  /** Applies a tutor's room/page once when a non-host joins the class. */
+  setJoinTarget(roomId: string, target: string): boolean {
+    const room = this.lockedModel?.getRoomForTarget(target);
+    if (!room || room.id !== roomId) return false;
+    this.switchToTarget(roomId, target);
+    return true;
+  }
+
   /** Tutors and admins who can edit. */
   canManageTabs(): boolean {
     return this.getWritableLockedModel() !== null && this.getEditableModel() !== null;
@@ -538,7 +546,13 @@ export class BoardEngine implements ToolHost {
           type: "video",
           provider: "youtube",
           videoId,
-          playback: { state: "playing", position: 0, updatedAt: Date.now() },
+          playback: {
+            state: "paused",
+            position: 0,
+            updatedAt: Date.now(),
+            clientId: String(locked.doc.clientID),
+            revision: 1,
+          },
         },
       );
     });

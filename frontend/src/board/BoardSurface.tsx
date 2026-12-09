@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BoardEngine, type EngineSnapshot, type ViewRect } from "./engine/BoardEngine";
 import { CalculatorApp } from "./apps/CalculatorApp";
 import type { Point } from "./engine/geometry";
@@ -12,7 +12,7 @@ import {
   type VideoPlaybackState,
 } from "./model/schema";
 import type { AssetService } from "./sync/assetService";
-import { findLeaderView, readPresence } from "./sync/presence";
+import { findLeaderView, findTutorTab, readPresence } from "./sync/presence";
 import type { BoardPair } from "./sync/useBoardPair";
 import { TabBar } from "./ui/TabBar";
 import { Toolbar } from "./ui/Toolbar";
@@ -26,6 +26,7 @@ const LASER_SEND_MS = 50;
 /** How often the leading tutor's view is shared while it moves. */
 const VIEW_SEND_MS = 100;
 const NOTICE_MS = 4000;
+const TUTOR_AWARENESS_GRACE_MS = 750;
 
 const INITIAL_SNAPSHOT: EngineSnapshot = {
   tool: "hand",
@@ -110,6 +111,9 @@ export function BoardSurface({
   const engineRef = useRef<BoardEngine | null>(null);
   const [engine, setEngine] = useState<BoardEngine | null>(null);
   const [notice, setNotice] = useState("");
+  const joinedAtTutorViewRef = useRef(false);
+  const tutorJoinTargetRef = useRef<string | null>(null);
+  const tutorJoinTargetCapturedRef = useRef(false);
   /** Leading Mode as seen by a student: following, or waiting for the tutor. */
   const [follow, setFollow] = useState<"following" | "waiting" | null>(null);
   const editableRef = useRef(canEdit);
@@ -209,6 +213,61 @@ export function BoardSurface({
   useEffect(() => {
     engine?.setLockedModel(pair.locked);
   }, [engine, pair.locked]);
+
+  // On join, start at a tutor's announced page once. Leading Mode continues to
+  // use its existing viewport-following behavior and is not changed here.
+  useEffect(() => {
+    if (!engine || !pair.locked || isHost || joinedAtTutorViewRef.current) return;
+    let missingTutorTimer: number | null = null;
+    const clearMissingTutorTimer = () => {
+      if (missingTutorTimer !== null) window.clearTimeout(missingTutorTimer);
+      missingTutorTimer = null;
+    };
+    const tryJoinAtTutorView = () => {
+      if (joinedAtTutorViewRef.current) return;
+      if (leading !== null) {
+        joinedAtTutorViewRef.current = true;
+        clearMissingTutorTimer();
+        return;
+      }
+
+      const tutorTab = tutorJoinTargetCapturedRef.current
+        ? tutorJoinTargetRef.current
+        : findTutorTab(getProvider());
+      if (tutorTab) {
+        tutorJoinTargetRef.current = tutorTab;
+        tutorJoinTargetCapturedRef.current = true;
+        clearMissingTutorTimer();
+        const room = pair.locked?.getRoomForTarget(tutorTab);
+        if (room && engine.setJoinTarget(room.id, tutorTab)) {
+          joinedAtTutorViewRef.current = true;
+        }
+        return;
+      }
+
+      if (pair.connection === "Connected" && missingTutorTimer === null) {
+        missingTutorTimer = window.setTimeout(() => {
+          missingTutorTimer = null;
+          if (findTutorTab(getProvider()) === null) {
+            tutorJoinTargetCapturedRef.current = true;
+            joinedAtTutorViewRef.current = true;
+          } else {
+            tryJoinAtTutorView();
+          }
+        }, TUTOR_AWARENESS_GRACE_MS);
+      }
+    };
+
+    tryJoinAtTutorView();
+    const unsubscribeAwareness = subscribeAwareness(tryJoinAtTutorView);
+    const unsubscribeLocked = pair.locked.subscribe(tryJoinAtTutorView);
+    return () => {
+      clearMissingTutorTimer();
+      unsubscribeAwareness();
+      unsubscribeLocked();
+    };
+  }, [engine, getProvider, isHost, leading, pair.connection, pair.locked, subscribeAwareness]);
+
   useEffect(() => {
     if (!engine) return;
     // A document closing: let go of it while it's alive, so a stroke in
@@ -254,6 +313,10 @@ export function BoardSurface({
   const activeApp = activeRoom?.kind === "app" && snapshot.tab === activeRoom.id ? activeRoom.app : null;
   const calculatorRoom = snapshot.rooms.find((room) => room.kind === "app" && room.app === "calculator");
   const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.tab);
+  const updateVideoPlayback = useCallback(
+    (id: string, playback: VideoPlaybackState) => engine?.updateVideoPlayback(id, playback),
+    [engine],
+  );
 
   const resourceActions = useMemo<BoardResourceActions | null>(() => {
     if (!engine) return null;
@@ -415,8 +478,9 @@ export function BoardSurface({
           <SharedResourcePage
             canControl={isHost && snapshot.canManageTabs}
             canDelete={isHost && snapshot.canManageTabs}
+            clientId={pair.locked ? String(pair.locked.doc.clientID) : ""}
             onDelete={(id) => engine?.deleteResourcePage(id)}
-            onPlaybackChange={(id, playback) => engine?.updateVideoPlayback(id, playback)}
+            onPlaybackChange={updateVideoPlayback}
             page={activeTab.page}
             tabId={activeTab.id}
           />

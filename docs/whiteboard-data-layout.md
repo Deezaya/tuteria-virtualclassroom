@@ -315,7 +315,7 @@ Page entries in `tabs` have this shape:
 | `pageType` | string, optional | Missing or `"board"` for a drawing page; `"video"` or `"link"` for shared resources |
 | `pdfId` | string, optional | Set on tabs made by "each page on its own tab" |
 | `provider`, `videoId` | string, optional | YouTube video page: `provider` is `"youtube"` and `videoId` is the 11-character YouTube id |
-| `playback` | object, optional | YouTube page state: `{ state: "playing" \| "paused", position: number, updatedAt: number }`; seconds and epoch milliseconds |
+| `playback` | object, optional | YouTube page state: `{ state, position, updatedAt, clientId, revision }`. `clientId` identifies the writer's locked-document Yjs client; `revision` increases for that client. `updatedAt` is informational; receivers use their own monotonic receipt time to advance a playing position. |
 | `url`, `siteName` | string, optional | HTTPS link page; arbitrary sites are shown as links, never embedded |
 | `createdBy`, `createdAt` | | As for items |
 
@@ -335,11 +335,14 @@ Page entries in `tabs` have this shape:
   page changes without changing the Leading Mode payload.
 - Resource links added by tutors and admins are pages in the current room, not room tabs. A YouTube
   page stores its provider, video id and shared playback state in its locked tab entry. Hosts update
-  that state; clients estimate the live position from `position` and `updatedAt`, and followers
-  correct playback drift. The YouTube IFrame API is loaded only while a video page is open and uses
-  `youtube-nocookie.com`. Other HTTPS URLs are stored with their site name and opened by an explicit
-  new-tab link; they are never embedded in an iframe. Older pages without `pageType` remain drawing
-  pages.
+  that state with their locked-document Yjs client id and a per-client revision. A client ignores
+  its own echoed writes; followers estimate live position from `position` and their local receipt
+  time. The active host refreshes the position every two seconds while playing so late joiners have
+  a recent position; followers correct drift over two seconds with a five-second seek cooldown.
+  The YouTube IFrame API
+  is loaded only while a video page is open and uses `youtube-nocookie.com`. Other HTTPS URLs are
+  stored with their site name and opened by an explicit new-tab link; they are never embedded in an
+  iframe. Older pages without `pageType` remain drawing pages.
 - Calculator is an app room (`kind: "app"`, `app: "calculator"`). Its shared room entry is persisted
   in the locked document; each browser keeps its expression, result, angle mode and expanded-key
   state locally. Closing the room or leaving the class clears that local state.
