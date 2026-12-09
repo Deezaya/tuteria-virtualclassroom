@@ -3,13 +3,21 @@ import { BoardEngine, type EngineSnapshot, type ViewRect } from "./engine/BoardE
 import { CalculatorApp } from "./apps/CalculatorApp";
 import type { Point } from "./engine/geometry";
 import { leadingControl } from "./leadingControl";
-import { DEFAULT_TAB_ID, MAIN_ROOM_ID, type BoardRoom, type BoardTab, type Leading } from "./model/schema";
+import {
+  DEFAULT_TAB_ID,
+  MAIN_ROOM_ID,
+  type BoardRoom,
+  type BoardTab,
+  type Leading,
+  type VideoPlaybackState,
+} from "./model/schema";
 import type { AssetService } from "./sync/assetService";
 import { findLeaderView, readPresence } from "./sync/presence";
 import type { BoardPair } from "./sync/useBoardPair";
 import { TabBar } from "./ui/TabBar";
 import { Toolbar } from "./ui/Toolbar";
 import { ImportCard, isPdfFile, useBoardImport } from "./ui/useBoardImport";
+import { SharedResourcePage } from "./ui/SharedResourcePage";
 
 /** How often this person's cursor position is shared. */
 const CURSOR_SEND_MS = 100;
@@ -77,6 +85,10 @@ export type BoardResourceActions = {
   addCalculatorRoom(): string | null;
   closeRoom(id: string): void;
   importFile(file: File): void;
+  addVideoPage(videoId: string): string | null;
+  addLinkPage(url: string, siteName: string): string | null;
+  updateVideoPlayback(id: string, playback: VideoPlaybackState): void;
+  deleteResourcePage(id: string): void;
 };
 
 /** The board on screen: canvas, toolbar, tabs and file uploads. */
@@ -241,6 +253,7 @@ export function BoardSurface({
   const activeRoom = snapshot.rooms.find((room) => room.id === snapshot.roomId);
   const activeApp = activeRoom?.kind === "app" && snapshot.tab === activeRoom.id ? activeRoom.app : null;
   const calculatorRoom = snapshot.rooms.find((room) => room.kind === "app" && room.app === "calculator");
+  const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.tab);
 
   const resourceActions = useMemo<BoardResourceActions | null>(() => {
     if (!engine) return null;
@@ -259,6 +272,10 @@ export function BoardSurface({
         if (isPdfFile(file)) void importer.addPdf(file);
         else void importer.addImage(file);
       },
+      addVideoPage: (videoId) => engine.addVideoPage(videoId),
+      addLinkPage: (url, siteName) => engine.addLinkPage(url, siteName),
+      updateVideoPlayback: (id, playback) => engine.updateVideoPlayback(id, playback),
+      deleteResourcePage: (id) => engine.deleteResourcePage(id),
     };
   }, [engine, importer.addImage, importer.addPdf, snapshot.canManageTabs, snapshot.following, snapshot.roomId, snapshot.rooms, snapshot.tab, snapshot.tabs]);
 
@@ -393,6 +410,16 @@ export function BoardSurface({
           <div className="tb-app-unavailable" role="status">
             This app is not available in this version.
           </div>
+        )}
+        {activeTab?.page.type !== "board" && activeTab && (
+          <SharedResourcePage
+            canControl={isHost && snapshot.canManageTabs}
+            canDelete={isHost && snapshot.canManageTabs}
+            onDelete={(id) => engine?.deleteResourcePage(id)}
+            onPlaybackChange={(id, playback) => engine?.updateVideoPlayback(id, playback)}
+            page={activeTab.page}
+            tabId={activeTab.id}
+          />
         )}
         {snapshot.schema === "legacy" && (
           <div className="tb-banner" role="status">

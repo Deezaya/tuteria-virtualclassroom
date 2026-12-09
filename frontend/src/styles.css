@@ -6280,6 +6280,34 @@ a {
   font-weight: 700;
 }
 
+.classroom-resource-link-form {
+  display: grid;
+  gap: 5px;
+}
+
+.classroom-resource-link-row input:not(:disabled) {
+  min-height: 36px;
+  background: #fff;
+  color: #23324d;
+}
+
+.classroom-resource-link-row button:not(:disabled) {
+  background: #0b5be0;
+  color: #fff;
+  cursor: pointer;
+}
+
+.classroom-resource-link-row button:not(:disabled):hover {
+  background: #084bbd;
+}
+
+.classroom-resource-link-error {
+  margin: 3px 1px 0;
+  color: #a3202a;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
 .classroom-resource-note {
   margin: 7px 1px 0;
   color: #8a96a9;

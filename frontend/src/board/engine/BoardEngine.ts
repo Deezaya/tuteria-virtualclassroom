@@ -11,6 +11,7 @@ import {
   type BoardRoom,
   type BoardItem,
   type BoardTab,
+  type VideoPlaybackState,
 } from "../model/schema";
 import type { AssetService } from "../sync/assetService";
 import { EraserTool } from "../tools/eraserTool";
@@ -116,7 +117,7 @@ type Gesture =
 const EMPTY: ReadonlySet<string> = new Set();
 const NO_ITEMS: readonly BoardItem[] = [];
 const DEFAULT_TABS: readonly BoardTab[] = [
-  { id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", roomId: MAIN_ROOM_ID, kind: "board", app: null, pdfId: null },
+  { id: DEFAULT_TAB_ID, name: DEFAULT_TAB_NAME, z: "", roomId: MAIN_ROOM_ID, kind: "board", page: { type: "board" }, app: null, pdfId: null },
 ];
 const DEFAULT_ROOMS: readonly BoardRoom[] = [
   { id: MAIN_ROOM_ID, name: "Main room", z: "", kind: "whiteboard", app: null },
@@ -515,6 +516,75 @@ export class BoardEngine implements ToolHost {
       id = locked.addTab(`Page ${number}`, null, undefined, this.roomId);
     });
     this.switchTab(id);
+  }
+
+  addVideoPage(videoId: string): string | null {
+    const locked = this.getWritableLockedModel();
+    if (
+      !locked ||
+      !this.canManageTabs() ||
+      !/^[A-Za-z0-9_-]{11}$/.test(videoId)
+    ) return null;
+
+    this.endGesture(true);
+    let id = "";
+    this.history.group(() => {
+      id = locked.addTab(
+        "YouTube video",
+        null,
+        undefined,
+        this.roomId,
+        {
+          type: "video",
+          provider: "youtube",
+          videoId,
+          playback: { state: "playing", position: 0, updatedAt: Date.now() },
+        },
+      );
+    });
+    this.switchTab(id);
+    return id;
+  }
+
+  addLinkPage(url: string, siteName: string): string | null {
+    const locked = this.getWritableLockedModel();
+    if (
+      !locked ||
+      !this.canManageTabs() ||
+      !url.startsWith("https://") ||
+      url.length > 2000
+    ) return null;
+
+    this.endGesture(true);
+    let id = "";
+    this.history.group(() => {
+      id = locked.addTab(
+        siteName,
+        null,
+        undefined,
+        this.roomId,
+        { type: "link", url, siteName },
+      );
+    });
+    this.switchTab(id);
+    return id;
+  }
+
+  updateVideoPlayback(id: string, playback: VideoPlaybackState): void {
+    const locked = this.getWritableLockedModel();
+    if (!locked || !this.canManageTabs()) return;
+    locked.setVideoPlayback(id, playback);
+  }
+
+  deleteResourcePage(id: string): void {
+    const locked = this.getWritableLockedModel();
+    const tab = this.getTabs().find((candidate) => candidate.id === id);
+    if (!locked || !this.canManageTabs() || !tab || tab.page.type === "board") return;
+    if (this.getTabs().length === 1) {
+      locked.resetTabPage(id);
+      return;
+    }
+    this.deleteTab(id);
   }
 
   /** Creates a whiteboard room with its first page and opens it. */

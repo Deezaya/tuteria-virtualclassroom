@@ -312,7 +312,11 @@ Page entries in `tabs` have this shape:
 | `z` | string | Fractional index: order within the room |
 | `roomId` | string, optional | Owning room; missing means `Main room` |
 | `kind` | string, optional | Missing or `"board"` for a whiteboard/PDF page |
+| `pageType` | string, optional | Missing or `"board"` for a drawing page; `"video"` or `"link"` for shared resources |
 | `pdfId` | string, optional | Set on tabs made by "each page on its own tab" |
+| `provider`, `videoId` | string, optional | YouTube video page: `provider` is `"youtube"` and `videoId` is the 11-character YouTube id |
+| `playback` | object, optional | YouTube page state: `{ state: "playing" \| "paused", position: number, updatedAt: number }`; seconds and epoch milliseconds |
+| `url`, `siteName` | string, optional | HTTPS link page; arbitrary sites are shown as links, never embedded |
 | `createdBy`, `createdAt` | | As for items |
 
 - All old board and PDF tabs without `roomId` are read as pages of `Main room`; old drawings whose
@@ -329,6 +333,13 @@ Page entries in `tabs` have this shape:
 - Each person's active room/page and camera are local (not saved). Leading Mode's existing viewport
   target string resolves to either a page id or an app-room id, so followers follow both room and
   page changes without changing the Leading Mode payload.
+- Resource links added by tutors and admins are pages in the current room, not room tabs. A YouTube
+  page stores its provider, video id and shared playback state in its locked tab entry. Hosts update
+  that state; clients estimate the live position from `position` and `updatedAt`, and followers
+  correct playback drift. The YouTube IFrame API is loaded only while a video page is open and uses
+  `youtube-nocookie.com`. Other HTTPS URLs are stored with their site name and opened by an explicit
+  new-tab link; they are never embedded in an iframe. Older pages without `pageType` remain drawing
+  pages.
 - Calculator is an app room (`kind: "app"`, `app: "calculator"`). Its shared room entry is persisted
   in the locked document; each browser keeps its expression, result, angle mode and expanded-key
   state locally. Closing the room or leaving the class clears that local state.

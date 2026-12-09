@@ -150,6 +150,7 @@ import { useAuth } from "./auth/AuthProvider";
 import { leadingControl } from "./board/leadingControl";
 import type { BoardResourceActions } from "./board/BoardSurface";
 import { MAIN_ROOM_ID } from "./board/model/schema";
+import { validateResourceLink } from "./board/model/resourceLinks";
 
 /** The whiteboard, downloaded only when a classroom opens. */
 const Whiteboard = lazy(() => import("./board/TuteriaWhiteboard"));
@@ -1742,6 +1743,8 @@ function RoomTestControls({
   const [addToClassOpen, setAddToClassOpen] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [aiAssistantKind, setAiAssistantKind] = useState<AiAssistantKind | null>(null);
+  const [resourceLink, setResourceLink] = useState("");
+  const [resourceLinkError, setResourceLinkError] = useState("");
   const [boardActions, setBoardActions] = useState<BoardResourceActions | null>(null);
   const resourceFileInputRef = useRef<HTMLInputElement>(null);
   const registerBoardActions = useCallback(
@@ -1910,6 +1913,33 @@ function RoomTestControls({
   const canUseHand = classRole !== "observer" && !spyRoomId &&
     (myPermissions.raiseHand || myHandRaised);
   const canUseReactions = classRole !== "observer" && !spyRoomId && myPermissions.reactions;
+
+  function applyResourceLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validation = validateResourceLink(resourceLink);
+    if (!validation.valid) {
+      setResourceLinkError(validation.message);
+      return;
+    }
+
+    if (!boardActions) {
+      setResourceLinkError("The board is still connecting. Please try again in a moment.");
+      return;
+    }
+
+    setResourceLinkError("");
+    const { link } = validation;
+    const pageId = link.type === "youtube"
+      ? boardActions.addVideoPage(link.videoId)
+      : boardActions.addLinkPage(link.url, link.siteName);
+    if (!pageId) {
+      setResourceLinkError("This page couldn’t be added. Please try again.");
+      return;
+    }
+
+    setResourceLink("");
+    setResourcesOpen(false);
+  }
   const currentBreakoutRoom =
     (spyRoomId
       ? breakoutState.rooms.find((room) => room.id === spyRoomId)
@@ -4944,11 +4974,32 @@ function RoomTestControls({
               </section>
               <section className="classroom-resource-section">
                 <h3>LINKS</h3>
-                <div className="classroom-resource-link-row">
-                  <input aria-label="Paste a link" disabled placeholder="Paste a link, e.g. https://www..." />
-                  <button disabled title="Coming soon" type="button">Apply</button>
-                </div>
-                <p className="classroom-resource-note">Coming soon · YouTube links play in a shared video window.</p>
+                <form className="classroom-resource-link-form" onSubmit={applyResourceLink}>
+                  <div className="classroom-resource-link-row">
+                    <input
+                      aria-describedby={resourceLinkError ? "classroom-resource-link-error" : undefined}
+                      aria-label="Paste a secure link"
+                      aria-invalid={Boolean(resourceLinkError)}
+                      onChange={(event) => {
+                        setResourceLink(event.currentTarget.value);
+                        if (resourceLinkError) setResourceLinkError("");
+                      }}
+                      placeholder="Paste a link, e.g. https://www..."
+                      type="text"
+                      value={resourceLink}
+                    />
+                    <button disabled={!resourceLink.trim()} type="submit">Apply</button>
+                  </div>
+                  {resourceLinkError ? (
+                    <p className="classroom-resource-link-error" id="classroom-resource-link-error" role="alert">
+                      {resourceLinkError}
+                    </p>
+                  ) : (
+                    <p className="classroom-resource-note">
+                      YouTube videos play together; other secure links open in a new tab.
+                    </p>
+                  )}
+                </form>
               </section>
               <section className="classroom-resource-section">
                 <h3>BROWSER</h3>
