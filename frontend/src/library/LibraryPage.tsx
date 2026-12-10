@@ -226,9 +226,9 @@ export function LibraryPage() {
         className="library-hidden-input"
         multiple
         onChange={(event) => {
-          const picked = event.currentTarget.files;
+          const picked = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
-          if (picked) void handleFiles(picked);
+          if (picked.length > 0) void handleFiles(picked);
         }}
         ref={fileInputRef}
         type="file"
