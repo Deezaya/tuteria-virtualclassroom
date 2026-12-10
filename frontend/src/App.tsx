@@ -117,6 +117,7 @@ import {
   renameSpace,
   sendChatMessage,
   getSessionTimer,
+  uploadLibraryFile,
   startSessionTimer,
   stopSessionTimer,
   updateRaisedHand,
@@ -146,6 +147,8 @@ import {
 import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
 import { QuizLibrary } from "./quizzes/QuizLibrary";
 import { QuizRunPanel } from "./quizzes/QuizRunPanel";
+import { LibraryPage } from "./library/LibraryPage";
+import { LibraryDocumentsPicker } from "./library/LibraryDocumentsPicker";
 import { clearGuestToken } from "./api/guestToken";
 import { connectTicketedEventSource } from "./api/ticketedEventSource";
 import { useAuth } from "./auth/AuthProvider";
@@ -442,7 +445,9 @@ function AppShell() {
         <Link className="sidebar-brand" to="/spaces"><Logo /></Link>
         <p className="sidebar-label">WORKSPACE</p>
         <nav className="side-nav" aria-label="Workspace">
-          {navItems.map((item) => (
+          {navItems
+            .filter((item) => item.to !== "/library" || user?.role === "admin" || user?.role === "tutor")
+            .map((item) => (
             <NavLink
               className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
               key={item.to}
@@ -451,7 +456,7 @@ function AppShell() {
               <Icon name={item.icon} />
               {item.label}
             </NavLink>
-          ))}
+            ))}
         </nav>
         <div className="sidebar-bottom">
           <div className="low-data-card">
@@ -1743,6 +1748,7 @@ function RoomTestControls({
   const [phoneVideoOffset, setPhoneVideoOffset] = useState({ x: 0, y: 0 });
   const phoneVideoDragRef = useRef<PhoneVideoDrag | null>(null);
   const [addToClassOpen, setAddToClassOpen] = useState(false);
+  const [saveClassUploadToLibrary, setSaveClassUploadToLibrary] = useState(false);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const [aiAssistantKind, setAiAssistantKind] = useState<AiAssistantKind | null>(null);
   const [resourceLink, setResourceLink] = useState("");
@@ -1868,6 +1874,16 @@ function RoomTestControls({
   const [permissionNotice, setPermissionNotice] = useState("");
   const observerCopiedTimerRef = useRef<number | null>(null);
   const permissionNoticeTimerRef = useRef<number | null>(null);
+  function showLibraryUploadNotice(message: string) {
+    setPermissionNotice(message);
+    if (permissionNoticeTimerRef.current !== null) {
+      window.clearTimeout(permissionNoticeTimerRef.current);
+    }
+    permissionNoticeTimerRef.current = window.setTimeout(
+      () => setPermissionNotice(""),
+      4500,
+    );
+  }
   const hostControlsRef = useRef<HTMLDivElement>(null);
   const hostControlsPopupRef = useRef<HTMLElement>(null);
   const personMenuRef = useRef<HTMLDivElement>(null);
@@ -3895,7 +3911,10 @@ function RoomTestControls({
               aria-haspopup="dialog"
               aria-label="Add to class"
               className="classroom-workspace-add-trigger"
-              onClick={() => setAddToClassOpen(true)}
+              onClick={() => {
+                setSaveClassUploadToLibrary(false);
+                setAddToClassOpen(true);
+              }}
               title="Add to class"
               type="button"
             >
@@ -4000,7 +4019,20 @@ function RoomTestControls({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) boardActions?.importFile(file);
+          if (file) {
+            const saveToLibrary = saveClassUploadToLibrary;
+            setSaveClassUploadToLibrary(false);
+            boardActions?.importFile(file);
+            if (saveToLibrary) {
+              void uploadLibraryFile(file)
+                .then(() => showLibraryUploadNotice(`${file.name} saved to the Library.`))
+                .catch((cause: unknown) =>
+                  showLibraryUploadNotice(
+                    cause instanceof Error ? `Library save failed: ${cause.message}` : "Could not save this file to the Library.",
+                  ),
+                );
+            }
+          }
         }}
         ref={resourceFileInputRef}
         tabIndex={-1}
@@ -4084,6 +4116,17 @@ function RoomTestControls({
                 <ChevronRight aria-hidden="true" size={18} />
               </button>
             </div>
+            <label className="classroom-add-library-save">
+              <input
+                checked={saveClassUploadToLibrary}
+                onChange={(event) => setSaveClassUploadToLibrary(event.currentTarget.checked)}
+                type="checkbox"
+              />
+              <span>
+                Save a copy to Library
+                <small>Organisation visibility · PDF up to 50 MB · images up to 10 MB</small>
+              </span>
+            </label>
           </section>
         </div>
       )}
@@ -4979,9 +5022,14 @@ function RoomTestControls({
               </section>
               <section className="classroom-resource-section">
                 <h3>DOCUMENTS</h3>
-                <p className="classroom-resource-empty">
-                  No files in the Library yet. Files added there show up here.
-                </p>
+                <LibraryDocumentsPicker
+                  disabled={!boardActions}
+                  onSelect={(file) => {
+                    if (!boardActions) return;
+                    boardActions.importFile(file);
+                    setResourcesOpen(false);
+                  }}
+                />
               </section>
               <section className="classroom-resource-section">
                 <h3>LINKS</h3>
@@ -5155,6 +5203,7 @@ function RoomTestControls({
               aria-label="Add to class"
               onClick={() => {
                 setPhoneMenuOpen(false);
+                setSaveClassUploadToLibrary(false);
                 setAddToClassOpen(true);
               }}
               title="Add to class"
@@ -6352,7 +6401,7 @@ export function App() {
       >
         <Route path="/spaces" element={<SpacesPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
-        <Route path="/library" element={<ComingSoonPage title="Library" />} />
+        <Route path="/library" element={<LibraryPage />} />
         <Route path="/settings" element={<ComingSoonPage title="Settings" />} />
       </Route>
       <Route path="*" element={<Navigate to="/spaces" replace />} />

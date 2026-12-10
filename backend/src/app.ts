@@ -20,6 +20,7 @@ import { livekitRoutes } from "./modules/livekit/routes.js";
 import { sessionRoutes } from "./modules/sessions/routes.js";
 import { sessionFeatureRoutes } from "./modules/session-features/routes.js";
 import { spaceRoutes } from "./modules/spaces/routes.js";
+import { libraryRoutes } from "./modules/library/routes.js";
 import { registerAuthDecorators } from "./plugins/auth.js";
 
 
@@ -114,6 +115,7 @@ export function buildApp() {
   app.register(chatRoutes);
   app.register(aiRoutes);
   app.register(quizRoutes);
+  app.register(libraryRoutes);
   app.register(sessionRoutes);
   app.register(sessionFeatureRoutes);
 

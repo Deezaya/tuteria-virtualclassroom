@@ -36,6 +36,13 @@ enum QuizRunStatus {
   ended
 }
 
+enum LibraryVisibility {
+  private
+  organisation
+
+  @@map("library_visibility")
+}
+
 model User {
   id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email          String   @unique
@@ -46,8 +53,26 @@ model User {
   spaces         Space[]
   participants   Participant[]
   createdQuizzes Quiz[]   @relation("QuizCreator")
+  libraryFiles   LibraryFile[]
 
   @@map("users")
+}
+
+model LibraryFile {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String
+  mime          String
+  size          BigInt
+  r2Key         String            @unique @map("r2_key")
+  uploadedById  String?           @db.Uuid @map("uploaded_by")
+  uploadedBy    User?             @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  visibility    LibraryVisibility @default(organisation)
+  isAiGenerated Boolean           @default(false) @map("is_ai_generated")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  @@index([uploadedById, createdAt])
+  @@index([visibility, createdAt])
+  @@map("library_files")
 }
 
 model Space {
