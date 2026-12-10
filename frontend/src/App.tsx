@@ -148,6 +148,7 @@ import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
 import { QuizLibrary } from "./quizzes/QuizLibrary";
 import { QuizRunPanel } from "./quizzes/QuizRunPanel";
 import { LibraryPage } from "./library/LibraryPage";
+import { SettingsPage } from "./settings/SettingsPage";
 import { LibraryDocumentsPicker } from "./library/LibraryDocumentsPicker";
 import { clearGuestToken } from "./api/guestToken";
 import { connectTicketedEventSource } from "./api/ticketedEventSource";
@@ -1240,16 +1241,6 @@ function SessionsPage() {
           )}
         </>
       )}
-    </section>
-  );
-}
-
-function ComingSoonPage({ title }: { title: string }) {
-  return (
-    <section className="coming-soon">
-      <span className="eyebrow">WORKSPACE</span>
-      <h1>{title}</h1>
-      <p>This page is coming soon.</p>
     </section>
   );
 }
@@ -6402,7 +6393,7 @@ export function App() {
         <Route path="/spaces" element={<SpacesPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
         <Route path="/library" element={<LibraryPage />} />
-        <Route path="/settings" element={<ComingSoonPage title="Settings" />} />
+        <Route path="/settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/spaces" replace />} />
     </Routes>

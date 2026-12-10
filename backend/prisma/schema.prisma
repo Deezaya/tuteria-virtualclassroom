@@ -84,6 +84,8 @@ model Space {
   observerTokenHash String   @unique
   createdAt         DateTime @default(now())
   lastUsedAt        DateTime?
+  // Only the settings this Space changes from the organisation defaults.
+  settingsOverrides Json     @default("{}")
   sessions          Session[]
   chatMessages      ChatMessage[]
   quizzes           Quiz[]
@@ -101,6 +103,8 @@ model Session {
   endedAt      DateTime?
   endedBy      String?       @db.Uuid
   timer        Json?
+  // Copied from the Space settings when the class opens; later changes never touch a running class.
+  waitingRoom  Boolean       @default(true)
   defaultPermissions Json    @default("{\"editing\":true,\"microphone\":true,\"camera\":true,\"screenShare\":true,\"raiseHand\":true,\"reactions\":true,\"chat\":true,\"fileUploads\":true}")
   participants Participant[]
   eventStreamTickets EventStreamTicket[]
@@ -259,4 +263,13 @@ model QuizAnswer {
   @@unique([runId, questionIndex, participantId])
   @@index([runId, questionIndex])
   @@map("quiz_answers")
+}
+
+// One row (id "default") holding the organisation-wide "All spaces" settings.
+model OrganisationSettings {
+  id        String   @id @default("default")
+  settings  Json     @default("{}")
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@map("organisation_settings")
 }
