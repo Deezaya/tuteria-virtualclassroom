@@ -52,7 +52,7 @@ function hmac(key: Buffer | string, data: string): Buffer {
 }
 
 export type SignInput = {
-  method: "GET" | "PUT";
+  method: "DELETE" | "GET" | "HEAD" | "PUT";
   host: string;
   /** Already-encoded path, starting with "/". */
   path: string;
@@ -149,4 +149,63 @@ export function presignDownload(key: string, expiresIn = 3600): string {
     expiresIn,
   });
   return `${s.origin}${path}?${query}`;
+}
+
+/** Removes one object from R2 using a server-side signed DELETE request. */
+export async function deleteObject(key: string): Promise<void> {
+  const s = settings();
+  if (!s) throw new Error("File storage is not configured.");
+  const path = objectPath(s.bucket, key);
+  const query = signQuery({
+    method: "DELETE",
+    host: s.host,
+    path,
+    region: "auto",
+    accessKeyId: s.accessKeyId,
+    secretAccessKey: s.secretAccessKey,
+    date: new Date(),
+    expiresIn: 600,
+  });
+  let response: Response;
+  try {
+    response = await fetch(`${s.origin}${path}?${query}`, { method: "DELETE" });
+  } catch {
+    throw new Error("Could not delete the file from storage.");
+  }
+  if (!response.ok) {
+    throw new Error(`Storage refused to delete the file (error ${response.status}).`);
+  }
+}
+
+/** Reads the stored size and content type before a completed upload is listed. */
+export async function getObjectMetadata(
+  key: string,
+): Promise<{ bytes: number; contentType: string } | null> {
+  const s = settings();
+  if (!s) throw new Error("File storage is not configured.");
+  const path = objectPath(s.bucket, key);
+  const query = signQuery({
+    method: "HEAD",
+    host: s.host,
+    path,
+    region: "auto",
+    accessKeyId: s.accessKeyId,
+    secretAccessKey: s.secretAccessKey,
+    date: new Date(),
+    expiresIn: 600,
+  });
+  let response: Response;
+  try {
+    response = await fetch(`${s.origin}${path}?${query}`, { method: "HEAD" });
+  } catch {
+    throw new Error("Could not verify the uploaded file in storage.");
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(`Storage could not verify the uploaded file (error ${response.status}).`);
+  }
+  const bytes = Number(response.headers.get("content-length"));
+  const contentType = response.headers.get("content-type");
+  if (!Number.isSafeInteger(bytes) || !contentType) return null;
+  return { bytes, contentType };
 }
