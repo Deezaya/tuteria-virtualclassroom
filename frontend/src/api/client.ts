@@ -184,6 +184,111 @@ export function getBoardAssetUrls(
   });
 }
 
+export type LibraryVisibility = "private" | "organisation";
+export type LibraryScope = "all" | "mine";
+export type LibraryMime =
+  | "application/pdf"
+  | "image/png"
+  | "image/jpeg"
+  | "image/webp"
+  | "image/gif";
+export type LibraryFile = {
+  id: string;
+  name: string;
+  mime: LibraryMime;
+  size: number;
+  visibility: LibraryVisibility;
+  isAiGenerated: boolean;
+  createdAt: string;
+  uploadedBy: { id: string | null; name: string };
+};
+
+export const LIBRARY_UPLOAD_LIMITS = {
+  pdf: 50 * 1024 * 1024,
+  image: 10 * 1024 * 1024,
+} as const;
+
+export function getLibraryFiles(options: {
+  search?: string;
+  scope?: LibraryScope;
+} = {}): Promise<{ files: LibraryFile[] }> {
+  const query = new URLSearchParams();
+  if (options.search) query.set("search", options.search);
+  if (options.scope) query.set("scope", options.scope);
+  const queryString = query.toString();
+  return request<{ files: LibraryFile[] }>(
+    `/library/files${queryString ? `?${queryString}` : ""}`,
+  );
+}
+
+export function getLibraryDownloadUrl(
+  id: string,
+): Promise<{ url: string; expiresIn: number }> {
+  return request(`/library/files/${encodeURIComponent(id)}/download-url`);
+}
+
+export function updateLibraryFile(
+  id: string,
+  changes: { name?: string; visibility?: LibraryVisibility },
+): Promise<{ file: LibraryFile }> {
+  return request<{ file: LibraryFile }>(`/library/files/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+}
+
+export function deleteLibraryFile(id: string): Promise<{ message: string }> {
+  return request<{ message: string }>(`/library/files/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+function putLibraryObject(url: string, file: File): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("Content-Type", file.type);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        reject(new ApiError("Storage refused the file. Please try again.", xhr.status));
+      }
+    };
+    xhr.onerror = () => reject(new ApiError("Upload failed. Check your connection and try again.", 0));
+    xhr.onabort = () => reject(new ApiError("Upload was cancelled.", 0));
+    xhr.send(file);
+  });
+}
+
+export async function uploadLibraryFile(
+  file: File,
+  visibility: LibraryVisibility = "organisation",
+): Promise<{ file: LibraryFile }> {
+  const upload = await request<{
+    id: string;
+    key: string;
+    uploadUrl: string;
+    expiresIn: number;
+  }>("/library/uploads", {
+    method: "POST",
+    body: JSON.stringify({ mime: file.type, size: file.size }),
+  });
+  await putLibraryObject(upload.uploadUrl, file);
+  return request<{ file: LibraryFile }>(
+    `/library/uploads/${encodeURIComponent(upload.id)}/complete`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        name: file.name,
+        mime: file.type,
+        size: file.size,
+        visibility,
+      }),
+    },
+  );
+}
+
 export type BreakoutPerson = {
   id: string;
   name: string;
