@@ -64,8 +64,8 @@ model LibraryFile {
   mime          String
   size          BigInt
   r2Key         String            @unique @map("r2_key")
-  uploadedById  String            @db.Uuid @map("uploaded_by")
-  uploadedBy    User              @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedById  String?           @db.Uuid @map("uploaded_by")
+  uploadedBy    User?             @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   visibility    LibraryVisibility @default(organisation)
   isAiGenerated Boolean           @default(false) @map("is_ai_generated")
   createdAt     DateTime          @default(now()) @map("created_at")

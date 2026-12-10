@@ -12,12 +12,12 @@ export type LibraryFile = {
   visibility: LibraryVisibility;
   isAiGenerated: boolean;
   createdAt: Date;
-  uploadedBy: { id: string; name: string };
+  uploadedBy: { id: string | null; name: string };
 };
 
 export type StoredLibraryFile = LibraryFile & {
   r2Key: string;
-  uploadedById: string;
+  uploadedById: string | null;
 };
 
 type LibraryFileRow = {
@@ -29,8 +29,8 @@ type LibraryFileRow = {
   isAiGenerated: boolean;
   createdAt: Date;
   r2Key: string;
-  uploadedById: string;
-  uploadedByName: string;
+  uploadedById: string | null;
+  uploadedByName: string | null;
 };
 
 function toStoredFile(row: LibraryFileRow): StoredLibraryFile {
@@ -44,7 +44,10 @@ function toStoredFile(row: LibraryFileRow): StoredLibraryFile {
     createdAt: row.createdAt,
     r2Key: row.r2Key,
     uploadedById: row.uploadedById,
-    uploadedBy: { id: row.uploadedById, name: row.uploadedByName },
+    uploadedBy: {
+      id: row.uploadedById,
+      name: row.uploadedByName ?? "Former tutor",
+    },
   };
 }
 
@@ -67,7 +70,7 @@ export async function listLibraryFiles(
       f."uploaded_by"::text AS "uploadedById",
       u."name" AS "uploadedByName"
     FROM "library_files" f
-    JOIN "users" u ON u."id" = f."uploaded_by"
+    LEFT JOIN "users" u ON u."id" = f."uploaded_by"
     WHERE (${search} = '' OR strpos(lower(f."name"), lower(${search})) > 0)
       AND (
         (${scope === "all" && role === "admin"}::boolean)
@@ -84,7 +87,10 @@ export async function listLibraryFiles(
     visibility: row.visibility,
     isAiGenerated: row.isAiGenerated,
     createdAt: row.createdAt,
-    uploadedBy: { id: row.uploadedById, name: row.uploadedByName },
+    uploadedBy: {
+      id: row.uploadedById,
+      name: row.uploadedByName ?? "Former tutor",
+    },
   }));
 }
 
@@ -102,7 +108,7 @@ export async function getLibraryFile(id: string): Promise<StoredLibraryFile | nu
       f."uploaded_by"::text AS "uploadedById",
       u."name" AS "uploadedByName"
     FROM "library_files" f
-    JOIN "users" u ON u."id" = f."uploaded_by"
+    LEFT JOIN "users" u ON u."id" = f."uploaded_by"
     WHERE f."id" = ${id}::uuid
     LIMIT 1
   `;

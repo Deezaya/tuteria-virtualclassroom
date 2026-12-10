@@ -6,7 +6,7 @@ CREATE TABLE "library_files" (
     "mime" TEXT NOT NULL,
     "size" BIGINT NOT NULL,
     "r2_key" TEXT NOT NULL,
-    "uploaded_by" UUID NOT NULL,
+    "uploaded_by" UUID,
     "visibility" "library_visibility" NOT NULL DEFAULT 'organisation',
     "is_ai_generated" BOOLEAN NOT NULL DEFAULT false,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -24,4 +24,4 @@ CREATE INDEX "library_files_uploaded_by_created_at_idx" ON "library_files"("uplo
 CREATE INDEX "library_files_visibility_created_at_idx" ON "library_files"("visibility", "created_at");
 
 ALTER TABLE "library_files" ADD CONSTRAINT "library_files_uploaded_by_fkey"
-    FOREIGN KEY ("uploaded_by") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+    FOREIGN KEY ("uploaded_by") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;

@@ -217,7 +217,10 @@ export const libraryRoutes: FastifyPluginAsync = async (app) => {
       }
       const file = await getLibraryFile(params.data.id);
       if (!file) return reply.code(404).send({ message: "Library file not found." });
-      if (request.currentUser.role !== "admin" && file.uploadedById !== request.currentUser.id) {
+      if (
+        request.currentUser.role !== "admin" &&
+        (file.uploadedById === null || file.uploadedById !== request.currentUser.id)
+      ) {
         return reply.code(403).send({ message: "Only the owner or an admin can change this file." });
       }
       const updated = await updateLibraryFile(params.data.id, body.data);
@@ -237,7 +240,10 @@ export const libraryRoutes: FastifyPluginAsync = async (app) => {
       }
       const file = await getLibraryFile(params.data.id);
       if (!file) return reply.code(404).send({ message: "Library file not found." });
-      if (request.currentUser.role !== "admin" && file.uploadedById !== request.currentUser.id) {
+      if (
+        request.currentUser.role !== "admin" &&
+        (file.uploadedById === null || file.uploadedById !== request.currentUser.id)
+      ) {
         return reply.code(403).send({ message: "Only the owner or an admin can delete this file." });
       }
       if (!isStorageConfigured()) {
