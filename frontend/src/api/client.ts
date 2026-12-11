@@ -462,8 +462,25 @@ export type ChatMessage = {
   senderRole: ClassRole;
   participantId: string;
   body: string;
+  attachment?: ChatAttachment | null;
   createdAt: string;
 };
+
+export type ChatAttachment = { name: string; mime: string; size: number };
+
+export const CHAT_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+/** File types that can be attached to a chat message (matches the server). */
+export const CHAT_ATTACHMENT_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "text/plain",
+] as const;
 
 export type SessionTimer = {
   mode: "countdown" | "stopwatch";
@@ -536,10 +553,37 @@ export function getChatMessages(
 export function sendChatMessage(
   sessionId: string,
   body: string,
+  attachment?: { key: string; name: string },
 ): Promise<ChatMessage> {
   return request<ChatMessage>(
     `/sessions/${encodeURIComponent(sessionId)}/chat`,
-    { method: "POST", body: JSON.stringify({ body }) },
+    { method: "POST", body: JSON.stringify(attachment ? { body, attachment } : { body }) },
+  );
+}
+
+/** Uploads a file to storage so it can be attached to a chat message. */
+export async function uploadChatAttachment(
+  sessionId: string,
+  file: File,
+): Promise<{ key: string; name: string }> {
+  const upload = await request<{ key: string; uploadUrl: string; expiresIn: number }>(
+    `/sessions/${encodeURIComponent(sessionId)}/chat/uploads`,
+    {
+      method: "POST",
+      body: JSON.stringify({ name: file.name, contentType: file.type, bytes: file.size }),
+    },
+  );
+  await putLibraryObject(upload.uploadUrl, file);
+  return { key: upload.key, name: file.name };
+}
+
+/** A short-lived link to view or download one chat attachment. */
+export function getChatAttachmentUrl(
+  sessionId: string,
+  messageId: string,
+): Promise<{ url: string; expiresIn: number }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/chat/${encodeURIComponent(messageId)}/attachment`,
   );
 }
 

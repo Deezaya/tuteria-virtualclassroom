@@ -193,6 +193,11 @@ model ChatMessage {
   senderName    String
   senderRole    ClassRole
   body          String
+  // One optional file stored in R2. The key is never sent to browsers.
+  attachmentKey  String?
+  attachmentName String?
+  attachmentMime String?
+  attachmentSize Int?
   createdAt     DateTime    @default(now())
 
   @@index([spaceId, createdAt])

@@ -1,4 +1,5 @@
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -7,6 +8,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ChangeEvent,
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -16,6 +18,7 @@ import {
   LiveKitRoom,
   ParticipantTile,
   RoomAudioRenderer,
+  VideoTrack,
   isTrackReference,
   useConnectionState,
   useLocalParticipant,
@@ -116,6 +119,11 @@ import {
   resolveInvite,
   renameSpace,
   sendChatMessage,
+  uploadChatAttachment,
+  getChatAttachmentUrl,
+  CHAT_ATTACHMENT_MAX_BYTES,
+  CHAT_ATTACHMENT_TYPES,
+  type ChatAttachment,
   getSessionTimer,
   uploadLibraryFile,
   startSessionTimer,
@@ -1369,8 +1377,103 @@ function isChatMessage(value: unknown): value is ChatMessage {
     ) &&
     typeof message.participantId === "string" &&
     typeof message.body === "string" &&
+    isChatAttachmentOrNone(message.attachment) &&
     typeof message.createdAt === "string" &&
     !Number.isNaN(Date.parse(message.createdAt))
+  );
+}
+
+function isChatAttachmentOrNone(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "object") return false;
+  const attachment = value as Record<string, unknown>;
+  return (
+    typeof attachment.name === "string" &&
+    typeof attachment.mime === "string" &&
+    typeof attachment.size === "number"
+  );
+}
+
+function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** A file attached to a chat message: a picture you can open, or a file you can open. */
+function ChatAttachmentView({
+  sessionId,
+  messageId,
+  attachment,
+  pending,
+}: {
+  sessionId: string;
+  messageId: string;
+  attachment: ChatAttachment;
+  pending: boolean;
+}) {
+  const isImage = attachment.mime.startsWith("image/");
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+
+  useEffect(() => {
+    if (!isImage || pending) return;
+    let active = true;
+    getChatAttachmentUrl(sessionId, messageId)
+      .then(({ url }) => {
+        if (active) setImageUrl(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isImage, messageId, pending, sessionId]);
+
+  async function openAttachment() {
+    if (pending || opening) return;
+    // Open the tab now, while the click still counts, and point it at the file once we have the link.
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    setOpening(true);
+    try {
+      const { url } = await getChatAttachmentUrl(sessionId, messageId);
+      if (tab) tab.location.href = url;
+      else window.open(url, "_blank", "noopener");
+    } catch {
+      tab?.close();
+    } finally {
+      setOpening(false);
+    }
+  }
+
+  if (isImage && imageUrl) {
+    return (
+      <button
+        aria-label={`Open ${attachment.name}`}
+        className="classroom-chat-image"
+        onClick={() => void openAttachment()}
+        type="button"
+      >
+        <img alt={attachment.name} src={imageUrl} />
+      </button>
+    );
+  }
+  return (
+    <button
+      className="classroom-chat-file"
+      disabled={pending}
+      onClick={() => void openAttachment()}
+      type="button"
+    >
+      <FileText aria-hidden="true" size={18} />
+      <span>
+        <strong>{attachment.name}</strong>
+        <small>
+          {formatAttachmentSize(attachment.size)}
+          {opening ? " · Opening…" : pending ? "" : " · Open"}
+        </small>
+      </span>
+    </button>
   );
 }
 
@@ -1405,7 +1508,8 @@ function mergeChatEntries(
             (entry) =>
               entry.delivery !== "sent" &&
               entry.message.participantId === localParticipantId &&
-              entry.message.body === message.body,
+              entry.message.body === message.body &&
+              (entry.message.attachment?.name ?? null) === (message.attachment?.name ?? null),
           )
         : -1;
     if (pendingIndex >= 0) {
@@ -1422,6 +1526,28 @@ function mergeChatEntries(
       Date.parse(left.message.createdAt) - Date.parse(right.message.createdAt),
   );
   return entries.slice(-maxRenderedChatMessages);
+}
+
+/** The calendar day a message was sent, in the viewer's own time zone. */
+function chatDayKey(isoDate: string): string {
+  const date = new Date(isoDate);
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+/** "Today", "Yesterday", or the date, e.g. "Thursday, 4 December". */
+function chatDayLabel(isoDate: string): string {
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const key = chatDayKey(isoDate);
+  if (key === chatDayKey(now.toISOString())) return "Today";
+  if (key === chatDayKey(yesterday.toISOString())) return "Yesterday";
+  const date = new Date(isoDate);
+  return date.toLocaleDateString([], {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 function getInitials(name: string): string {
@@ -1729,6 +1855,8 @@ function RoomTestControls({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmEnding, setConfirmEnding] = useState(false);
   const [screenSharePending, setScreenSharePending] = useState(false);
+  // Whose shared screen this viewer chose to hide, to go back to the whiteboard.
+  const [hiddenShareOwner, setHiddenShareOwner] = useState<string | null>(null);
   const [classroomErrorDismissed, setClassroomErrorDismissed] = useState(false);
   const [isPhone, setIsPhone] = useState(isPhoneViewport);
   const [isPhonePortrait, setIsPhonePortrait] = useState(
@@ -1760,6 +1888,12 @@ function RoomTestControls({
   const [chatHistoryError, setChatHistoryError] = useState("");
   const [chatHistoryAttempt, setChatHistoryAttempt] = useState(0);
   const [chatSending, setChatSending] = useState(false);
+  // The file chosen with the paperclip, waiting to be sent, and any problem with it.
+  const [chatFile, setChatFile] = useState<File | null>(null);
+  const [chatFileError, setChatFileError] = useState("");
+  const chatFileInputRef = useRef<HTMLInputElement>(null);
+  // Files of messages that are still sending, so a failed one can be retried.
+  const pendingChatFilesRef = useRef(new Map<string, File>());
   const chatSessionIdRef = useRef(sessionId);
   const chatOpenRef = useRef(false);
   const localParticipantIdRef = useRef(localParticipant.identity);
@@ -3054,6 +3188,13 @@ function RoomTestControls({
     });
   }, [connectionState, onError, room, speakerDeviceId]);
 
+  // Someone else's shared screen that has arrived and can be shown.
+  const remoteScreenShare = screenShareTracks
+    .filter(isTrackReference)
+    .find((track) => !track.participant.isLocal && Boolean(track.publication.track));
+  const remoteSharerId = remoteScreenShare?.participant.identity ?? null;
+  const showRemoteScreenShare = remoteScreenShare !== undefined && hiddenShareOwner !== remoteSharerId;
+
   const stateLabel = {
     [ConnectionState.Connecting]: "connecting",
     [ConnectionState.Connected]: "connected",
@@ -3070,12 +3211,23 @@ function RoomTestControls({
         item.localKey === localKey ? { ...item, delivery: "sending" } : item,
       ),
     );
+    const file = pendingChatFilesRef.current.get(localKey);
     try {
-      const saved = await sendChatMessage(sessionId, body);
+      // A file goes to storage first, then the message that carries it is sent.
+      const uploaded = file ? await uploadChatAttachment(sessionId, file) : undefined;
+      const saved = await sendChatMessage(sessionId, body, uploaded);
+      pendingChatFilesRef.current.delete(localKey);
       setChatMessages((current) =>
         mergeChatEntries(current, [saved], localParticipant.identity),
       );
-    } catch {
+    } catch (cause) {
+      if (file) {
+        setChatFileError(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : "The file could not be sent. Please try again.",
+        );
+      }
       setChatMessages((current) =>
         current.map((item) =>
           item.localKey === localKey && item.delivery !== "sent"
@@ -3091,7 +3243,13 @@ function RoomTestControls({
   function submitChatMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = chatDraft.trim();
-    if (!body || body.length > 2000 || classRole === "observer" || !myPermissions.chat || chatSending) {
+    if (
+      (!body && !chatFile) ||
+      body.length > 2000 ||
+      classRole === "observer" ||
+      !myPermissions.chat ||
+      chatSending
+    ) {
       return;
     }
     const localKey = `local-${Date.now()}-${nextChatLocalKeyRef.current++}`;
@@ -3101,16 +3259,45 @@ function RoomTestControls({
       senderRole: classRole,
       participantId: localParticipant.identity,
       body,
+      attachment: chatFile
+        ? { name: chatFile.name, mime: chatFile.type, size: chatFile.size }
+        : null,
       createdAt: new Date().toISOString(),
     };
+    if (chatFile) pendingChatFilesRef.current.set(localKey, chatFile);
     const entry: ChatEntry = { message, delivery: "sending", localKey };
     setChatMessages((current) => [
       ...current,
       entry,
     ].slice(-maxRenderedChatMessages));
     setChatDraft("");
+    setChatFile(null);
+    setChatFileError("");
     void transmitChatMessage(localKey, body);
   }
+
+  function chooseChatFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!(CHAT_ATTACHMENT_TYPES as readonly string[]).includes(file.type)) {
+      setChatFileError(
+        "That file type can’t be sent in chat. Use an image, PDF, Word, Excel, PowerPoint or text file.",
+      );
+      return;
+    }
+    if (file.size === 0 || file.size > CHAT_ATTACHMENT_MAX_BYTES) {
+      setChatFileError(
+        file.size === 0 ? "That file is empty." : "That file is too large. The limit is 10 MB.",
+      );
+      return;
+    }
+    setChatFileError("");
+    setChatFile(file);
+  }
+
+  const canAttachChatFile =
+    classRole !== "observer" && myPermissions.chat && (isHostClassRole || myPermissions.fileUploads);
 
   async function toggleMicrophone() {
     try {
@@ -4447,6 +4634,34 @@ function RoomTestControls({
               />
             </Suspense>
           </div>
+          {remoteScreenShare && showRemoteScreenShare && (
+            <section aria-label="Shared screen" className="classroom-screen-share">
+              <VideoTrack className="classroom-screen-share-video" trackRef={remoteScreenShare} />
+              <div className="classroom-screen-share-bar">
+                <span>{remoteScreenShare.participant.name || "Someone"} is sharing their screen</span>
+                <button onClick={() => setHiddenShareOwner(remoteSharerId)} type="button">
+                  Show whiteboard
+                </button>
+              </div>
+            </section>
+          )}
+          {remoteScreenShare && !showRemoteScreenShare && (
+            <button
+              className="classroom-screen-share-return"
+              onClick={() => setHiddenShareOwner(null)}
+              type="button"
+            >
+              View shared screen
+            </button>
+          )}
+          {isScreenShareEnabled && (
+            <div className="classroom-screen-share-self" role="status">
+              <span>You are sharing your screen</span>
+              <button disabled={screenSharePending} onClick={() => void toggleScreenShare()} type="button">
+                Stop sharing
+              </button>
+            </div>
+          )}
           {error && !confirmEnding && !classroomErrorDismissed && (
             <p className="classroom-error" role="alert">
               {error}
@@ -4883,12 +5098,21 @@ function RoomTestControls({
                 {!chatHistoryLoading && !chatHistoryError && chatMessages.length === 0 && (
                   <p className="classroom-chat-info">No messages yet. Start the conversation.</p>
                 )}
-                {chatMessages.map(({ message, delivery, localKey }) => {
+                {chatMessages.map(({ message, delivery, localKey }, messageIndex) => {
                   const ownMessage = message.participantId === localParticipant.identity;
+                  const startsNewDay =
+                    messageIndex === 0 ||
+                    chatDayKey(chatMessages[messageIndex - 1].message.createdAt) !==
+                      chatDayKey(message.createdAt);
                   return (
+                    <Fragment key={message.id}>
+                    {startsNewDay && (
+                      <div className="classroom-chat-day" role="separator">
+                        <span>{chatDayLabel(message.createdAt)}</span>
+                      </div>
+                    )}
                     <article
                       className={`classroom-chat-message${ownMessage ? " own" : ""}`}
-                      key={message.id}
                     >
                       <div className="classroom-chat-message-meta">
                         <strong>
@@ -4906,7 +5130,15 @@ function RoomTestControls({
                           })}
                         </time>
                       </div>
-                      <p>{message.body}</p>
+                      {message.body && <p>{message.body}</p>}
+                      {message.attachment && (
+                        <ChatAttachmentView
+                          attachment={message.attachment}
+                          messageId={message.id}
+                          pending={delivery !== "sent"}
+                          sessionId={sessionId}
+                        />
+                      )}
                       {delivery === "sending" && (
                         <span className="classroom-chat-delivery">Sending…</span>
                       )}
@@ -4925,6 +5157,7 @@ function RoomTestControls({
                         </span>
                       )}
                     </article>
+                    </Fragment>
                   );
                 })}
               </div>
@@ -4932,12 +5165,45 @@ function RoomTestControls({
                 <p className="classroom-chat-observer-note">Observers can’t send messages</p>
               ) : (
                 <>
+                  {chatFile && (
+                    <div className="classroom-chat-pending-file">
+                      <FileText aria-hidden="true" size={16} />
+                      <span>
+                        <strong>{chatFile.name}</strong>
+                        <small>{formatAttachmentSize(chatFile.size)}</small>
+                      </span>
+                      <button
+                        aria-label="Remove attached file"
+                        onClick={() => setChatFile(null)}
+                        type="button"
+                      >
+                        <X aria-hidden="true" size={14} />
+                      </button>
+                    </div>
+                  )}
+                  {chatFileError && (
+                    <p className="classroom-chat-file-error" role="alert">{chatFileError}</p>
+                  )}
                   <form className="classroom-chat-composer" onSubmit={submitChatMessage}>
+                    <input
+                      accept={CHAT_ATTACHMENT_TYPES.join(",")}
+                      hidden
+                      onChange={chooseChatFile}
+                      ref={chatFileInputRef}
+                      type="file"
+                    />
                     <button
                       aria-label="Attach file"
                       className="classroom-chat-attach"
-                      disabled
-                      title="Coming soon"
+                      disabled={!canAttachChatFile || chatSending}
+                      onClick={() => chatFileInputRef.current?.click()}
+                      title={
+                        canAttachChatFile
+                          ? "Attach a file"
+                          : myPermissions.chat
+                            ? "Your tutor hasn’t allowed file uploads"
+                            : "Your tutor has turned this off"
+                      }
                       type="button"
                     >
                       <Paperclip aria-hidden="true" size={17} />
@@ -4961,7 +5227,7 @@ function RoomTestControls({
                     <button
                       aria-label="Send message"
                       className="classroom-chat-send"
-                      disabled={!myPermissions.chat || !chatDraft.trim() || chatSending || chatDraft.trim().length > 2000}
+                      disabled={!myPermissions.chat || (!chatDraft.trim() && !chatFile) || chatSending || chatDraft.trim().length > 2000}
                       title={!myPermissions.chat ? "Your tutor has turned this off" : "Send message"}
                       type="submit"
                     >
