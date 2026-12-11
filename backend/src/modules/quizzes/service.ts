@@ -464,7 +464,7 @@ export async function getQuizResults(sessionId: string, runId: string) {
 export async function updateQuizRun(
   sessionId: string,
   runId: string,
-  action: "start" | "next" | "show-results" | "hide-results" | "end",
+  action: "start" | "next" | "previous" | "show-results" | "hide-results" | "end",
 ) {
   const run = await prisma.quizRun.findFirst({
     where: { id: runId, sessionId, status: { in: ["ready", "active"] } },
@@ -495,6 +495,16 @@ export async function updateQuizRun(
     return prisma.quizRun.update({
       where: { id: run.id },
       data: { currentQuestion: { increment: 1 }, showResults: false },
+      select: { id: true },
+    });
+  }
+  if (action === "previous") {
+    if (run.status !== "active" || run.currentQuestion <= 0) {
+      throw new QuizServiceError(409, "This is already the first question.");
+    }
+    return prisma.quizRun.update({
+      where: { id: run.id },
+      data: { currentQuestion: { decrement: 1 }, showResults: false },
       select: { id: true },
     });
   }

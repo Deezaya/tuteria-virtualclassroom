@@ -1,5 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
+import { DataPacket_Kind, RoomServiceClient } from "livekit-server-sdk";
 import { z } from "zod";
+import { config } from "../../config.js";
 import { prisma } from "../../db.js";
 import { requireRoles } from "../../plugins/auth.js";
 import { findManageableSpace } from "../spaces/service.js";
@@ -37,12 +39,49 @@ const sessionRunParams = z.object({
   runId: z.string().uuid(),
 });
 const controlSchema = z.object({
-  action: z.enum(["start", "next", "show-results", "hide-results", "end"]),
+  action: z.enum(["start", "next", "previous", "show-results", "hide-results", "end"]),
 });
 const answerSchema = z.object({
   questionIndex: z.number().int().min(0).max(49),
   selectedOptionIndex: z.number().int().min(0).max(3),
 });
+
+const liveKitRoomService = new RoomServiceClient(
+  config.LIVEKIT_URL,
+  config.LIVEKIT_API_KEY,
+  config.LIVEKIT_API_SECRET,
+);
+
+/**
+ * Tells everyone in the class the quiz changed. The event stream alone can be
+ * slow to reach students, so the same message also goes over LiveKit, the
+ * connection every student already has open for video and audio. Whichever
+ * arrives first makes the student's screen update.
+ */
+function broadcastQuizChanged(
+  sessionId: string,
+  runId: string,
+  log: FastifyRequest["log"],
+): void {
+  emitSessionEvent(sessionId, { type: "quiz-changed", runId });
+  void (async () => {
+    const breakoutRooms = await prisma.breakoutRoom.findMany({
+      where: { sessionId },
+      select: { id: true },
+    });
+    const payload = Buffer.from(JSON.stringify({ type: "quiz-changed", runId }));
+    // A room that nobody is in yet does not exist, so a failed send is expected.
+    await Promise.allSettled(
+      [sessionId, ...breakoutRooms.map((room) => `${sessionId}:${room.id}`)].map((roomName) =>
+        liveKitRoomService.sendData(roomName, payload, DataPacket_Kind.RELIABLE, {
+          topic: "quiz",
+        }),
+      ),
+    );
+  })().catch((error: unknown) => {
+    log.warn({ err: error }, "Could not send the quiz update over LiveKit.");
+  });
+}
 
 function invalid(reply: FastifyReply, message = "Invalid quiz request.") {
   return reply.code(400).send({ message });
@@ -167,7 +206,7 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
           params.data.quizId,
           session.spaceId,
         );
-        emitSessionEvent(params.data.sessionId, { type: "quiz-changed", runId: run.id });
+        broadcastQuizChanged(params.data.sessionId, run.id, request.log);
         return reply.code(201).send({ run });
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -207,7 +246,7 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
           params.data.runId,
           body.data.action,
         );
-        emitSessionEvent(params.data.sessionId, { type: "quiz-changed", runId: run.id });
+        broadcastQuizChanged(params.data.sessionId, run.id, request.log);
         return { run };
       } catch (error) {
         return serviceError(reply, error);

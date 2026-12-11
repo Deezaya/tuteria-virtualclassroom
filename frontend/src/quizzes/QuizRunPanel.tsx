@@ -6,6 +6,7 @@ import {
   getQuizResults,
   submitQuizAnswer,
   type PublicQuizRun,
+  type QuizControlAction,
   type QuizRunResults,
   type ClassRole,
 } from "../api/client";
@@ -54,7 +55,7 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion }: Props) {
     void refresh();
   }, [refresh, refreshVersion]);
 
-  async function control(action: "start" | "next" | "show-results" | "hide-results" | "end") {
+  async function control(action: QuizControlAction) {
     if (!run) return;
     setBusy(true);
     setError("");
@@ -204,6 +205,13 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion }: Props) {
                     type="button"
                   >
                     {run.showResults ? "Hide results from students" : "Show results to students"}
+                  </button>
+                  <button
+                    disabled={busy || run.currentQuestion <= 0}
+                    onClick={() => void control("previous")}
+                    type="button"
+                  >
+                    Previous question
                   </button>
                   <button
                     disabled={busy || run.currentQuestion >= run.questionCount - 1}

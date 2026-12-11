@@ -2618,6 +2618,11 @@ function RoomTestControls({
         }
         return;
       }
+      if (topic === "quiz") {
+        // The quiz changed (next/previous question, results shown, ended). Reload it now.
+        setQuizRefreshVersion((version) => version + 1);
+        return;
+      }
       if (topic === "reaction") {
         try {
           const parsed: unknown = JSON.parse(new TextDecoder().decode(payload));
