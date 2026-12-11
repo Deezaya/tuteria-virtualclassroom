@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../../db.js";
 import { config } from "../../config.js";
 import { defaultPermissions } from "../sessions/permissions.js";
+import { resolveSettingsForNewClass } from "../settings/service.js";
 import { publishWaitingListChanged } from "../sessions/service.js";
 import { emitJoinStatus, subscribeToJoinStatus } from "./events.js";
 import {
@@ -136,7 +137,7 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
         prisma.session.findFirst({
           where: { spaceId: space.id },
           orderBy: { startedAt: "desc" },
-          select: { id: true, endedAt: true, defaultPermissions: true },
+          select: { id: true, endedAt: true, defaultPermissions: true, waitingRoom: true },
         }),
       ]);
       const currentParticipantId = getParticipantId(request);
@@ -195,13 +196,21 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(400).send({ message: "A name is required for guests" });
       }
 
+      // A running class keeps the settings it started with. Only a new class reads the Space settings.
       const session =
         latestSession && !latestSession.endedAt
           ? latestSession
-          : await prisma.session.create({
-          data: { spaceId: space.id },
-          select: { id: true, defaultPermissions: true },
-        });
+          : await (async () => {
+              const startSettings = await resolveSettingsForNewClass(space.id);
+              return prisma.session.create({
+                data: {
+                  spaceId: space.id,
+                  waitingRoom: startSettings.waitingRoom,
+                  defaultPermissions: startSettings.permissions as Prisma.InputJsonValue,
+                },
+                select: { id: true, defaultPermissions: true, waitingRoom: true },
+              });
+            })();
 
       const classRole = observer
         ? "observer"
@@ -212,7 +221,7 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
             : user
               ? "student"
               : "guest";
-      const status = classRole === "guest" ? "waiting" : "admitted";
+      const status = classRole === "guest" && session.waitingRoom ? "waiting" : "admitted";
 
       const [participant] = await Promise.all([
         prisma.participant.create({
@@ -222,7 +231,10 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
             displayName: observer ? null : user?.name ?? parsed.data.name,
             classRole,
             status,
-            permissions: (session.defaultPermissions ?? defaultPermissions) as Prisma.InputJsonValue,
+            // The Space defaults are for students and guests. Admins and tutors are never restricted by them.
+            permissions: (classRole === "admin" || classRole === "tutor"
+              ? defaultPermissions
+              : session.defaultPermissions ?? defaultPermissions) as Prisma.InputJsonValue,
             admittedAt: status === "admitted" ? now : null,
             randomId: observer ? createObserverRandomId() : null,
           },

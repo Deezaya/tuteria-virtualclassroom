@@ -936,3 +936,44 @@ export function getQuizResults(
     `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/results`,
   );
 }
+
+export type RecordingMode = "automatic" | "manual";
+/** The settings a class starts with. */
+export type ClassSettings = {
+  recordingMode: RecordingMode;
+  waitingRoom: boolean;
+  permissions: ClassPermissions;
+};
+export type SpaceSettingsView = {
+  /** What a class in this Space starts with. */
+  settings: ClassSettings;
+  /** The "All spaces" settings, to compare against. */
+  organisation: ClassSettings;
+};
+
+export function getOrganisationSettings(): Promise<{ settings: ClassSettings }> {
+  return request("/settings/organisation");
+}
+
+export function saveOrganisationSettings(
+  settings: ClassSettings,
+): Promise<{ settings: ClassSettings }> {
+  return request("/settings/organisation", {
+    method: "PUT",
+    body: JSON.stringify(settings),
+  });
+}
+
+export function getSpaceSettings(spaceId: string): Promise<SpaceSettingsView> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/settings`);
+}
+
+export function saveSpaceSettings(
+  spaceId: string,
+  settings: ClassSettings,
+): Promise<SpaceSettingsView> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/settings`, {
+    method: "PUT",
+    body: JSON.stringify(settings),
+  });
+}
