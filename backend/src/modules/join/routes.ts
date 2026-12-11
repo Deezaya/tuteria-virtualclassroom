@@ -231,7 +231,10 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
             displayName: observer ? null : user?.name ?? parsed.data.name,
             classRole,
             status,
-            permissions: (session.defaultPermissions ?? defaultPermissions) as Prisma.InputJsonValue,
+            // The Space defaults are for students and guests. Admins and tutors are never restricted by them.
+            permissions: (classRole === "admin" || classRole === "tutor"
+              ? defaultPermissions
+              : session.defaultPermissions ?? defaultPermissions) as Prisma.InputJsonValue,
             admittedAt: status === "admitted" ? now : null,
             randomId: observer ? createObserverRandomId() : null,
           },
