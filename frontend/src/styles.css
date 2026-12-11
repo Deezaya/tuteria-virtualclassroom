@@ -2344,10 +2344,28 @@ a {
   object-fit: contain;
 }
 
-.classroom-screen-share-bar,
-.classroom-screen-share-self {
+.classroom-screen-share-bar {
   position: absolute;
   top: 12px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 14px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgba(16, 33, 67, 0.92);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* At the bottom, so it never covers the whiteboard's tools along the top. */
+.classroom-screen-share-self {
+  position: absolute;
+  bottom: 16px;
   left: 50%;
   z-index: 2;
   display: flex;

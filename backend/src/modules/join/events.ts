@@ -10,7 +10,9 @@ export type SessionTimer = {
 export type SessionEvent =
   | { type: "session-ended" }
   | { type: "timer-changed"; timer: SessionTimer | null; serverNow: string }
-  | { type: "quiz-changed"; runId: string };
+  | { type: "quiz-changed"; runId: string }
+  | { type: "breakouts-changed" }
+  | { type: "announcement"; tutorName: string; text: string };
 
 const joinEvents = new EventEmitter();
 joinEvents.setMaxListeners(0);

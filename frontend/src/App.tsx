@@ -1976,6 +1976,27 @@ function RoomTestControls({
   const [boardRoomId, setBoardRoomId] = useState<string | null>(null);
   const [spyRoomId, setSpyRoomId] = useState<string | null>(null);
   const reconnectAttemptRef = useRef(0);
+  // Room changes and announcements arrive over LiveKit and over the event stream, so
+  // the same one can arrive twice. These let both paths share one up-to-date handler.
+  const breakoutActionsRef = useRef<{
+    showAnnouncement(tutorName: string, text: string): void;
+    refresh(): void;
+  } | null>(null);
+  const lastBreakoutChangeAtRef = useRef(0);
+  // When this person last started moving between call rooms, and how many rooms exist.
+  const lastReconnectActivityAtRef = useRef(0);
+  const breakoutRoomCountRef = useRef(0);
+  breakoutActionsRef.current = {
+    showAnnouncement,
+    refresh: () => void refreshBreakoutAndReconnect(),
+  };
+
+  function requestBreakoutRefresh() {
+    const now = Date.now();
+    if (now - lastBreakoutChangeAtRef.current < 800) return;
+    lastBreakoutChangeAtRef.current = now;
+    breakoutActionsRef.current?.refresh();
+  }
   const connectionTargetRef = useRef<{ roomId: string | null; spying: boolean }>({
     roomId: null,
     spying: false,
@@ -2203,6 +2224,27 @@ function RoomTestControls({
         events.addEventListener("quiz-changed", () => {
           if (active) setQuizRefreshVersion((version) => version + 1);
         });
+        events.addEventListener("breakouts-changed", () => {
+          if (active) requestBreakoutRefresh();
+        });
+        events.addEventListener("announcement", (event) => {
+          if (!active) return;
+          try {
+            const parsed: unknown = JSON.parse((event as MessageEvent<string>).data);
+            if (
+              typeof parsed === "object" &&
+              parsed !== null &&
+              "tutorName" in parsed &&
+              "text" in parsed &&
+              typeof parsed.tutorName === "string" &&
+              typeof parsed.text === "string"
+            ) {
+              breakoutActionsRef.current?.showAnnouncement(parsed.tutorName, parsed.text);
+            }
+          } catch {
+            // An unreadable announcement is skipped; the LiveKit copy may still arrive.
+          }
+        });
       },
     );
     getSessionTimer(sessionId)
@@ -2407,6 +2449,7 @@ function RoomTestControls({
   }
 
   async function refreshBreakoutAndReconnect() {
+    lastReconnectActivityAtRef.current = Date.now();
     const attemptId = ++reconnectAttemptRef.current;
     try {
       const state = await getBreakoutState(sessionId);
@@ -2520,6 +2563,7 @@ function RoomTestControls({
   }
 
   async function watchBreakoutRoom(breakoutRoom: BreakoutRoom) {
+    lastReconnectActivityAtRef.current = Date.now();
     const attemptId = ++reconnectAttemptRef.current;
     try {
       const token = getBreakoutSpyToken(sessionId, breakoutRoom.id);
@@ -2542,9 +2586,14 @@ function RoomTestControls({
   }
 
   async function enterBreakoutRoom(roomId: string | null) {
+    lastReconnectActivityAtRef.current = Date.now();
     const attemptId = ++reconnectAttemptRef.current;
     try {
-      const connection = joinBreakoutRoom(sessionId, roomId);
+      // Wait for the server to record the move before switching the board. The board
+      // asks the server which room this person is in, so asking too early gets the old
+      // room's board (or a refusal), not the board of the room being entered.
+      const connection = await joinBreakoutRoom(sessionId, roomId);
+      if (attemptId !== reconnectAttemptRef.current) return;
       const breakoutRoom = breakoutState.rooms.find((room) => room.id === roomId);
       setSpyRoomId(null);
       setBoardRoomId(roomId);
@@ -2554,7 +2603,7 @@ function RoomTestControls({
       }));
       setBreakoutPanelOpen(false);
       setBreakoutMenuOpen(false);
-      await reconnectToRoom(attemptId, connection, roomId, false, false);
+      await reconnectToRoom(attemptId, Promise.resolve(connection), roomId, false, false);
     } catch (cause) {
       if (attemptId === reconnectAttemptRef.current) {
         setBreakoutError(cause instanceof Error ? cause.message : "Could not join that room.");
@@ -2567,6 +2616,7 @@ function RoomTestControls({
       await enterBreakoutRoom(null);
       return;
     }
+    lastReconnectActivityAtRef.current = Date.now();
     const attemptId = ++reconnectAttemptRef.current;
     try {
       const connection = getLiveKitToken();
@@ -2589,7 +2639,10 @@ function RoomTestControls({
       setBreakoutState(state);
       if (state.rooms.length === 0) {
         setBreakoutPanelOpen(false);
-        if (spyRoomId) await refreshBreakoutAndReconnect();
+        // Whoever is still in a breakout room's call (or watching one) goes back to the main room.
+        if (spyRoomId || connectionTargetRef.current.roomId !== null) {
+          await refreshBreakoutAndReconnect();
+        }
       }
     } catch (cause) {
       setBreakoutError(cause instanceof Error ? cause.message : "Could not end breakout rooms.");
@@ -2677,6 +2730,32 @@ function RoomTestControls({
     };
   }, [room, sessionId, spyRoomId]);
 
+  breakoutRoomCountRef.current = breakoutState.rooms.length;
+
+  // Safety net. Room changes are pushed to everyone, but a push can be missed on a poor
+  // connection, which leaves someone in an old call room while the screen says "Main room".
+  // So, now and then, compare the room the server says this person is in with the call room
+  // they are really in, and move them if the two differ.
+  useEffect(() => {
+    if (classRole === "observer" || spyRoomId) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      // Not while a move is already under way.
+      if (Date.now() - lastReconnectActivityAtRef.current < 10_000) return;
+      // Nothing to check when there are no rooms and this person is in the main call.
+      if (connectionTargetRef.current.roomId === null && breakoutRoomCountRef.current === 0) return;
+      void getBreakoutState(sessionId)
+        .then((state) => {
+          if (Date.now() - lastReconnectActivityAtRef.current < 10_000) return;
+          if ((state.ownRoom?.id ?? null) !== connectionTargetRef.current.roomId) {
+            breakoutActionsRef.current?.refresh();
+          }
+        })
+        .catch(() => undefined);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [classRole, sessionId, spyRoomId]);
+
   useEffect(() => {
     if (breakoutState.rooms.length === 0 && breakoutPanelOpen) setBreakoutPanelOpen(false);
   }, [breakoutPanelOpen, breakoutState.rooms.length]);
@@ -2724,7 +2803,7 @@ function RoomTestControls({
             ) {
               showAnnouncement(parsed.tutorName, parsed.text);
             } else if (parsed.type === "state-changed") {
-              void refreshBreakoutAndReconnect();
+              requestBreakoutRefresh();
             }
           } catch {
             onError("A live breakout room update could not be read.");
