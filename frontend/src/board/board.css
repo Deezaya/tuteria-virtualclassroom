@@ -1379,6 +1379,21 @@
 }
 
 .tb-calculator-key:focus-visible,
+/* Students watch the tutor's calculator; their keys are switched off. */
+.tb-calculator-key:disabled,
+.tb-calculator-angle:disabled,
+.tb-calculator-more:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+
+.tb-calculator-viewing {
+  margin: 4px 0 0;
+  color: #6b7a90;
+  font-size: 11px;
+  text-align: center;
+}
+
 .tb-calculator-angle:focus-visible,
 .tb-calculator-more:focus-visible,
 .tb-calculator-back:focus-visible {

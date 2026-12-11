@@ -359,12 +359,48 @@ export function readTab(id: string, map: Y.Map<unknown>): BoardTab {
   };
 }
 
+/** Everything the shared calculator shows, so everyone in the class sees the same thing. */
+export type CalculatorState = {
+  expression: string;
+  result: string;
+  error: string;
+  angleMode: "deg" | "rad";
+  moreOpen: boolean;
+  /** True right after "=", so the next digit starts a new calculation. */
+  justEvaluated: boolean;
+};
+
+export const DEFAULT_CALCULATOR_STATE: CalculatorState = {
+  expression: "",
+  result: "",
+  error: "",
+  angleMode: "deg",
+  moreOpen: false,
+  justEvaluated: false,
+};
+
+/** Reads stored calculator state, ignoring anything that is not valid. */
+export function readCalculatorState(value: unknown): CalculatorState {
+  if (typeof value !== "object" || value === null) return DEFAULT_CALCULATOR_STATE;
+  const stored = value as Record<string, unknown>;
+  return {
+    expression: typeof stored.expression === "string" ? stored.expression.slice(0, 300) : "",
+    result: typeof stored.result === "string" ? stored.result.slice(0, 60) : "",
+    error: typeof stored.error === "string" ? stored.error.slice(0, 200) : "",
+    angleMode: stored.angleMode === "rad" ? "rad" : "deg",
+    moreOpen: stored.moreOpen === true,
+    justEvaluated: stored.justEvaluated === true,
+  };
+}
+
 export type BoardRoom = {
   id: string;
   name: string;
   z: string;
   kind: "whiteboard" | "app";
   app: string | null;
+  /** What a shared app currently shows. Only the calculator has any today. */
+  appState?: CalculatorState | null;
 };
 
 export function readRoom(id: string, map: Y.Map<unknown>): BoardRoom {
@@ -377,6 +413,8 @@ export function readRoom(id: string, map: Y.Map<unknown>): BoardRoom {
     z: str(map, "z", ""),
     kind,
     app: kind === "app" && typeof app === "string" ? app : null,
+    appState:
+      kind === "app" && app === "calculator" ? readCalculatorState(map.get("appState")) : null,
   };
 }
 

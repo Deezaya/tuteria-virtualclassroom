@@ -2,6 +2,7 @@ import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { z } from "zod";
 import { prisma } from "../../db.js";
 import { requireRoles } from "../../plugins/auth.js";
+import { getConnectedParticipantIds } from "../sessions/presence.js";
 import { createSpaceToken, hashSpaceToken } from "./service.js";
 
 const createSpaceSchema = z.object({
@@ -171,25 +172,33 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
             },
             orderBy: { startedAt: "desc" },
             select: {
+              id: true,
               spaceId: true,
-              _count: {
-                select: {
-                  participants: {
-                    where: {
-                      status: "admitted",
-                      classRole: { not: "observer" },
-                    },
-                  },
+              participants: {
+                where: {
+                  status: "admitted",
+                  classRole: { not: "observer" },
                 },
+                select: { id: true },
               },
             },
           })
         : [];
+      // Someone who closed the tab without leaving is still "admitted" in the database,
+      // so only count the people who are actually connected right now.
+      const connected = await getConnectedParticipantIds(
+        activeSessions.map((session) => session.id),
+      );
       const liveCounts = new Map<string, number>();
       for (const session of activeSessions) {
-        if (!liveCounts.has(session.spaceId)) {
-          liveCounts.set(session.spaceId, session._count.participants);
-        }
+        if (liveCounts.has(session.spaceId)) continue;
+        const here = connected.get(session.id) ?? null;
+        liveCounts.set(
+          session.spaceId,
+          here === null
+            ? session.participants.length
+            : session.participants.filter((person) => here.has(person.id)).length,
+        );
       }
 
       const result = spaces.map((space) => {
@@ -205,13 +214,15 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
         };
       });
 
+      // A space that has never been used counts from the day it was created, so a
+      // brand new space appears first instead of sinking to the bottom of the list.
+      const lastActivity = (space: (typeof result)[number]) =>
+        (space.lastUsedAt ?? space.createdAt).getTime();
       result.sort((left, right) => {
         if (parsed.data.sort === "nameAsc") {
           return left.name.localeCompare(right.name);
         }
-        if (!left.lastUsedAt) return right.lastUsedAt ? 1 : 0;
-        if (!right.lastUsedAt) return -1;
-        return right.lastUsedAt.getTime() - left.lastUsedAt.getTime();
+        return lastActivity(right) - lastActivity(left);
       });
 
       return { spaces: result };

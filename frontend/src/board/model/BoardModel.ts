@@ -27,6 +27,7 @@ import {
   type BoardRoom,
   type BoardTab,
   type BoardPage,
+  type CalculatorState,
   type VideoPlaybackState,
   type ItemMap,
   type Leading,
@@ -352,6 +353,23 @@ export class BoardModel {
       updatedAt: playback.updatedAt,
       clientId: playback.clientId,
       revision: playback.revision,
+    });
+  }
+
+  /**
+   * Saves what a shared app shows (today, the calculator's display), so everyone
+   * sees it. Like video playback, it is not part of undo.
+   */
+  setRoomAppState(id: string, state: CalculatorState): void {
+    const map = this.rooms.get(id);
+    if (!map || map.get("kind") !== "app") return;
+    map.set("appState", {
+      expression: state.expression,
+      result: state.result,
+      error: state.error,
+      angleMode: state.angleMode,
+      moreOpen: state.moreOpen,
+      justEvaluated: state.justEvaluated,
     });
   }
 

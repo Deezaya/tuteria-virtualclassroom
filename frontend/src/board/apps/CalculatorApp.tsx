@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { evaluateExpression, type AngleMode } from "./calculatorExpression";
+import { useCallback, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { CalculatorState } from "../model/schema";
+import { evaluateExpression } from "./calculatorExpression";
 
 type CalculatorKey = { label: string; value: string; kind: "digit" | "operator" | "utility" | "function" | "equals" };
 
@@ -39,64 +40,74 @@ const ADVANCED_KEYS: CalculatorKey[] = [
   { label: "⌫", value: "backspace", kind: "function" },
 ];
 
+const MAX_EXPRESSION_LENGTH = 300;
+
+/** The calculator after one key is pressed. Pure, so the new state can be shared. */
+function pressCalculatorKey(state: CalculatorState, value: string): CalculatorState {
+  if (value === "clear") {
+    return { ...state, expression: "", result: "", error: "", justEvaluated: false };
+  }
+  if (value === "backspace") {
+    return {
+      ...state,
+      expression: state.expression.slice(0, -1),
+      result: "",
+      error: "",
+      justEvaluated: false,
+    };
+  }
+  if (value === "equals") {
+    try {
+      const formatted = formatResult(evaluateExpression(state.expression, state.angleMode));
+      return { ...state, result: formatted, error: "", justEvaluated: true };
+    } catch (reason) {
+      return {
+        ...state,
+        result: "",
+        error: reason instanceof Error ? reason.message : "Could not calculate that.",
+        justEvaluated: false,
+      };
+    }
+  }
+
+  const continuePreviousResult = /^[+\-*/^%)]$/.test(value);
+  const replaceExpression = state.justEvaluated && !continuePreviousResult;
+  return {
+    ...state,
+    expression: `${replaceExpression ? "" : state.expression}${value}`.slice(0, MAX_EXPRESSION_LENGTH),
+    result: "",
+    error: "",
+    justEvaluated: false,
+  };
+}
+
+/**
+ * The shared calculator. Everyone sees the same display. Only tutors and admins
+ * (`canControl`) can press keys; each press is saved with `onChange` so the rest
+ * of the class sees it straight away.
+ */
 export function CalculatorApp({
   active = true,
+  canControl,
+  state,
+  onChange,
   onBackToMainRoom,
 }: {
   active?: boolean;
+  canControl: boolean;
+  state: CalculatorState;
+  onChange: (next: CalculatorState) => void;
   onBackToMainRoom?: () => void;
 }) {
-  const [expression, setExpression] = useState("");
-  const [result, setResult] = useState("");
-  const [error, setError] = useState("");
-  const [angleMode, setAngleMode] = useState<AngleMode>("deg");
-  const [moreOpen, setMoreOpen] = useState(false);
-  const justEvaluated = useRef(false);
-
-  const evaluate = useCallback(() => {
-    try {
-      const value = evaluateExpression(expression, angleMode);
-      const formatted = formatResult(value);
-      setResult(formatted);
-      setError("");
-      justEvaluated.current = true;
-    } catch (reason) {
-      setResult("");
-      setError(reason instanceof Error ? reason.message : "Could not calculate that.");
-      justEvaluated.current = false;
-    }
-  }, [angleMode, expression]);
+  const { expression, result, error, angleMode, moreOpen } = state;
 
   const press = useCallback((value: string) => {
-    if (value === "clear") {
-      setExpression("");
-      setResult("");
-      setError("");
-      justEvaluated.current = false;
-      return;
-    }
-    if (value === "backspace") {
-      setExpression((current) => current.slice(0, -1));
-      setResult("");
-      setError("");
-      justEvaluated.current = false;
-      return;
-    }
-    if (value === "equals") {
-      evaluate();
-      return;
-    }
-
-    const continuePreviousResult = /^[+\-*/^%)]$/.test(value);
-    const replaceExpression = justEvaluated.current && !continuePreviousResult;
-    setExpression((current) => `${replaceExpression ? "" : current}${value}`);
-    setResult("");
-    setError("");
-    justEvaluated.current = false;
-  }, [evaluate]);
+    if (!canControl) return;
+    onChange(pressCalculatorKey(state, value));
+  }, [canControl, onChange, state]);
 
   const onKeyDown = useCallback((event: ReactKeyboardEvent<HTMLElement>) => {
-    if (!active) return;
+    if (!active || !canControl) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target;
     if (
@@ -125,7 +136,7 @@ export function CalculatorApp({
     } else if (key === "Escape") {
       handle("clear");
     }
-  }, [active, press]);
+  }, [active, canControl, press]);
 
   return (
     <section
@@ -145,7 +156,8 @@ export function CalculatorApp({
             <button
               aria-label={`Angle mode: ${angleMode === "deg" ? "degrees" : "radians"}`}
               className="tb-calculator-angle"
-              onClick={() => setAngleMode((mode) => mode === "deg" ? "rad" : "deg")}
+              disabled={!canControl}
+              onClick={() => onChange({ ...state, angleMode: angleMode === "deg" ? "rad" : "deg" })}
               type="button"
             >
               {angleMode === "deg" ? "DEG" : "RAD"}
@@ -153,7 +165,8 @@ export function CalculatorApp({
             <button
               aria-expanded={moreOpen}
               className="tb-calculator-more"
-              onClick={() => setMoreOpen((open) => !open)}
+              disabled={!canControl}
+              onClick={() => onChange({ ...state, moreOpen: !moreOpen })}
               type="button"
             >
               {moreOpen ? "Less" : "More"}
@@ -169,6 +182,7 @@ export function CalculatorApp({
             {ADVANCED_KEYS.map((button) => (
               <button
                 className={`tb-calculator-key is-${button.kind}`}
+                disabled={!canControl}
                 key={button.label}
                 onClick={() => press(button.value)}
                 type="button"
@@ -182,6 +196,7 @@ export function CalculatorApp({
           {BASIC_KEYS.map((button) => (
             <button
               className={`tb-calculator-key is-${button.kind}`}
+              disabled={!canControl}
               key={button.label}
               onClick={() => press(button.value)}
               type="button"
@@ -190,6 +205,11 @@ export function CalculatorApp({
             </button>
           ))}
         </div>
+        {!canControl && (
+          <p className="tb-calculator-viewing" role="status">
+            You’re watching the tutor’s calculator.
+          </p>
+        )}
       </div>
     </section>
   );

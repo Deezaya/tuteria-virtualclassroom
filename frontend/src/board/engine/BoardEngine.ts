@@ -11,6 +11,7 @@ import {
   type BoardRoom,
   type BoardItem,
   type BoardTab,
+  type CalculatorState,
   type VideoPlaybackState,
 } from "../model/schema";
 import type { AssetService } from "../sync/assetService";
@@ -588,6 +589,13 @@ export class BoardEngine implements ToolHost {
     const locked = this.getWritableLockedModel();
     if (!locked || !this.canManageTabs()) return;
     locked.setVideoPlayback(id, playback);
+  }
+
+  /** Shares what the calculator shows with everyone. Tutors and admins only. */
+  updateCalculatorState(roomId: string, state: CalculatorState): void {
+    const locked = this.getWritableLockedModel();
+    if (!locked || !this.canManageTabs()) return;
+    locked.setRoomAppState(roomId, state);
   }
 
   deleteResourcePage(id: string): void {

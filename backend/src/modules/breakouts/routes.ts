@@ -4,6 +4,7 @@ import { prisma } from "../../db.js";
 import { config } from "../../config.js";
 import { getOptionalUser, getParticipantId } from "../join/service.js";
 import { readPermissions } from "../sessions/permissions.js";
+import { getConnectedParticipantIds } from "../sessions/presence.js";
 import { createParticipantToken } from "../livekit/service.js";
 import { publishBreakoutEvent } from "./events.js";
 import { ClassRole } from "@prisma/client";
@@ -207,21 +208,32 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       const ownRoom = result.session.breakoutRooms.find(
         (room) => room.id === result.caller.breakoutRoomId,
       );
+      // Someone who closed the tab without leaving is still "admitted" in the database.
+      // Only list the people who are really connected, so old test guests don't show up.
+      const connected =
+        (await getConnectedParticipantIds([parsed.data.sessionId])).get(parsed.data.sessionId) ??
+        null;
+      const here = (participantId: string) =>
+        connected === null || connected.has(participantId) || participantId === result.caller.id;
       return reply.send({
-        rooms: result.session.breakoutRooms.map((room) => ({
-          id: room.id,
-          name: room.name,
-          memberCount: room.members.length,
-          members: room.members.map((person) => ({
-            id: person.id,
-            name: person.displayName ?? "Guest",
-            role: person.classRole,
-          })),
-        })),
+        rooms: result.session.breakoutRooms.map((room) => {
+          const members = room.members.filter((person) => here(person.id));
+          return {
+            id: room.id,
+            name: room.name,
+            memberCount: members.length,
+            members: members.map((person) => ({
+              id: person.id,
+              name: person.displayName ?? "Guest",
+              role: person.classRole,
+            })),
+          };
+        }),
         unassigned: result.session.participants
           .filter((participant) =>
             (participant.classRole === "student" || participant.classRole === "guest") &&
-            participant.breakoutRoomId === null,
+            participant.breakoutRoomId === null &&
+            here(participant.id),
           )
           .map(member),
         ownRoom: ownRoom ? { id: ownRoom.id, name: ownRoom.name } : null,

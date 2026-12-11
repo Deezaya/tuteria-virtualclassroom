@@ -4,6 +4,7 @@ import { CalculatorApp } from "./apps/CalculatorApp";
 import type { Point } from "./engine/geometry";
 import { leadingControl } from "./leadingControl";
 import {
+  DEFAULT_CALCULATOR_STATE,
   DEFAULT_TAB_ID,
   MAIN_ROOM_ID,
   type BoardRoom,
@@ -465,7 +466,10 @@ export function BoardSurface({
           >
             <CalculatorApp
               active={activeApp === "calculator"}
+              canControl={isHost && snapshot.canManageTabs}
               onBackToMainRoom={() => engine?.setRoom(MAIN_ROOM_ID)}
+              onChange={(next) => engine?.updateCalculatorState(calculatorRoom.id, next)}
+              state={calculatorRoom.appState ?? DEFAULT_CALCULATOR_STATE}
             />
           </div>
         )}
