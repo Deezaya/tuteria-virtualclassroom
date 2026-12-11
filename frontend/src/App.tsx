@@ -6157,6 +6157,9 @@ function JoinPage() {
   if (step === "signed-in") {
     return (
       <JoinPageFrame>
+        <button className="join-back-link" onClick={() => navigate(-1)} type="button">
+          <span aria-hidden="true">‹</span> Back
+        </button>
         <div className="join-icon"><Video aria-hidden="true" size={25} /></div>
         <span className="eyebrow">READY TO JOIN</span>
         <h1>You’re joining as<br />{signedInName || user?.name || "you"}</h1>
