@@ -898,6 +898,7 @@ export function getActiveQuiz(
 export type QuizControlAction =
   | "start"
   | "next"
+  | "previous"
   | "show-results"
   | "hide-results"
   | "end";
