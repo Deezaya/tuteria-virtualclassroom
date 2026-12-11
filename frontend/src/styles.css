@@ -6572,10 +6572,16 @@ a {
 
 .quiz-ai-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 90px 110px auto;
+  /* The Resources panel is narrow, so Topic gets its own row, then Questions and Difficulty, then the button. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 8px;
   padding-top: 10px;
+}
+
+.quiz-ai-fields > label:first-child,
+.quiz-ai-fields > button {
+  grid-column: 1 / -1;
 }
 
 .quiz-question-editor {
@@ -6856,10 +6862,6 @@ label.quiz-run-option {
 }
 
 @media (max-width: 767px), (pointer: coarse) {
-  .quiz-ai-fields {
-    grid-template-columns: minmax(0, 1fr) 80px;
-  }
-
   .quiz-run-backdrop {
     padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom));
   }
