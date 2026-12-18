@@ -103,7 +103,7 @@ const liveKitRoomService = new RoomServiceClient(
 );
 const timerHandles = new Map<string, { startedAt: string; timeout: TimerHandle }>();
 
-async function loadSessionContext(
+export async function loadSessionContext(
   request: FastifyRequest,
   sessionId: string,
 ): Promise<FeatureResult> {
@@ -152,7 +152,7 @@ async function loadSessionContext(
   return { kind: "ok", session: { ...session, caller } };
 }
 
-function isHost(participant: SessionFeatureParticipant): boolean {
+export function isHost(participant: SessionFeatureParticipant): boolean {
   return (
     (participant.classRole === "admin" || participant.classRole === "tutor") &&
     (participant.user?.role === "admin" || participant.user?.role === "tutor")
@@ -167,7 +167,7 @@ function requestRateLimitKey(request: FastifyRequest): Promise<string> | string 
   );
 }
 
-function featureRateLimit(max: number, timeWindow: number) {
+export function featureRateLimit(max: number, timeWindow: number) {
   return {
     max,
     timeWindow,
@@ -176,7 +176,7 @@ function featureRateLimit(max: number, timeWindow: number) {
   };
 }
 
-function respondWithContextError(
+export function respondWithContextError(
   reply: FastifyReply,
   kind: "unauthenticated" | "not-found" | "forbidden",
 ) {

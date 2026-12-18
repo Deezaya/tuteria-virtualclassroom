@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { boardRoutes } from "./modules/boards/routes.js";
 import { boardUploadRoutes } from "./modules/boards/uploads.js";
+import { browserRoutes } from "./modules/browser/routes.js";
 import { breakoutRoutes } from "./modules/breakouts/routes.js";
 import { chatRoutes } from "./modules/chat/routes.js";
 import { aiRoutes } from "./modules/ai/routes.js";
@@ -114,6 +115,7 @@ export function buildApp() {
   app.register(boardUploadRoutes);
   app.register(breakoutRoutes);
   app.register(chatRoutes);
+  app.register(browserRoutes);
   app.register(aiRoutes);
   app.register(quizRoutes);
   app.register(libraryRoutes);

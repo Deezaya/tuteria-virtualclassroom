@@ -1,0 +1,160 @@
+.classroom-remote-browser-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.classroom-remote-browser-gate {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: #fff;
+  text-align: center;
+}
+
+.classroom-remote-browser-gate button,
+.classroom-remote-browser-stop {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.classroom-remote-browser-stop {
+  margin-top: 8px;
+  background: #b91c1c;
+}
+
+.classroom-remote-browser-note {
+  position: absolute;
+  bottom: 56px;
+  left: 50%;
+  z-index: 3;
+  margin: 0;
+  padding: 6px 12px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgba(16, 33, 67, 0.92);
+  color: #fff;
+  font-size: 13px;
+}
+
+.classroom-remote-browser-control-note {
+  bottom: 16px;
+}
+
+/* Top right, to the left of the floating Leave button, wrapping on narrow screens. */
+.classroom-remote-browser-bar {
+  position: absolute;
+  top: 12px;
+  right: 76px;
+  left: 12px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.classroom-remote-browser-bar > *,
+.classroom-remote-browser-tools {
+  pointer-events: auto;
+}
+
+.classroom-remote-browser-bar button,
+.classroom-remote-browser-tools button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #102143;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.classroom-remote-browser-bar button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.classroom-remote-browser-bar button.is-danger {
+  background: #b91c1c;
+  color: #fff;
+}
+
+
+.classroom-remote-browser-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(16, 33, 67, 0.92);
+}
+
+.classroom-remote-browser-switch button {
+  background: transparent;
+  color: #fff;
+}
+
+.classroom-remote-browser-switch button[aria-pressed="true"] {
+  background: #fff;
+  color: #102143;
+}
+
+.classroom-remote-browser-tools {
+  position: absolute;
+  top: 64px;
+  left: 12px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(16, 33, 67, 0.92);
+}
+
+.classroom-remote-browser-tools button {
+  width: 36px;
+  min-height: 36px;
+  justify-content: center;
+  padding: 0;
+  border-radius: 10px;
+}
+
+.classroom-remote-browser-tools button[aria-pressed="true"] {
+  outline: 3px solid #93c5fd;
+}
+
+.classroom-remote-browser-tools .classroom-remote-browser-swatch {
+  width: 28px;
+  min-height: 28px;
+  margin: 0 auto;
+  border-radius: 50%;
+}
+
+/* The transparent drawing layer. It lets clicks through unless Draw mode is on. */
+.classroom-browser-annotations {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.classroom-browser-annotations.is-drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+}
