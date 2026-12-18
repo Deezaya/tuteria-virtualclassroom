@@ -1022,3 +1022,62 @@ export function saveSpaceSettings(
     body: JSON.stringify(settings),
   });
 }
+
+export type BrowserViewingLink =
+  | { kind: "embed"; url: string }
+  | { kind: "livekit"; url: string; token: string; room: string };
+
+export type RemoteBrowserStatus = {
+  configured: boolean;
+  active: boolean;
+  startedAt: string | null;
+  expiresAt: string | null;
+  currentUrl: string | null;
+  studentsUnlocked: boolean;
+  link: BrowserViewingLink | null;
+  /** May manage the browser (tutors and admins). */
+  canControl: boolean;
+  /** May click and type in it right now. */
+  canInteract: boolean;
+};
+
+export function getRemoteBrowser(sessionId: string): Promise<RemoteBrowserStatus> {
+  return request<RemoteBrowserStatus>(`/sessions/${encodeURIComponent(sessionId)}/browser`);
+}
+
+export function startRemoteBrowser(sessionId: string, url?: string): Promise<{ message: string }> {
+  return request<{ message: string }>(`/sessions/${encodeURIComponent(sessionId)}/browser/start`, {
+    method: "POST",
+    body: JSON.stringify(url ? { url } : {}),
+  });
+}
+
+export function stopRemoteBrowser(sessionId: string): Promise<{ message: string }> {
+  return request<{ message: string }>(`/sessions/${encodeURIComponent(sessionId)}/browser/stop`, {
+    method: "POST",
+  });
+}
+
+export function navigateRemoteBrowser(sessionId: string, url: string): Promise<{ message: string }> {
+  return request<{ message: string }>(`/sessions/${encodeURIComponent(sessionId)}/browser/navigate`, {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+}
+
+export function registerRemoteBrowserViewer(
+  sessionId: string,
+  viewerRef: string,
+): Promise<{ controlAllowed: boolean }> {
+  return request<{ controlAllowed: boolean }>(`/sessions/${encodeURIComponent(sessionId)}/browser/viewer`, {
+    method: "POST",
+    body: JSON.stringify({ viewerRef }),
+  });
+}
+
+export function setRemoteBrowserUnlocked(sessionId: string, unlocked: boolean): Promise<{ message: string }> {
+  return request<{ message: string }>(`/sessions/${encodeURIComponent(sessionId)}/browser/lock`, {
+    method: "POST",
+    body: JSON.stringify({ unlocked }),
+  });
+}

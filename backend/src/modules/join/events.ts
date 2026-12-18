@@ -12,6 +12,7 @@ export type SessionEvent =
   | { type: "timer-changed"; timer: SessionTimer | null; serverNow: string }
   | { type: "quiz-changed"; runId: string }
   | { type: "breakouts-changed" }
+  | { type: "browser-changed" }
   | { type: "announcement"; tutorName: string; text: string };
 
 const joinEvents = new EventEmitter();

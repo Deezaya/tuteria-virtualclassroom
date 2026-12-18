@@ -111,10 +111,33 @@ model Session {
   chatMessages  ChatMessage[]
   breakoutRooms BreakoutRoom[]
   quizRuns      QuizRun[]
+  browserSession BrowserSession?
 
   @@index([spaceId, endedAt])
   @@index([spaceId, startedAt])
   @@map("sessions")
+}
+
+model BrowserSession {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId         String    @unique @db.Uuid
+  session           Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  provider          String
+  providerSessionId String?
+  // Provider-private data (for Hyperbeam its admin token). Never sent to a browser.
+  providerState     String?
+  status            String    @default("stopped")
+  startedBy         String?   @db.Uuid
+  startedAt         DateTime?
+  stoppedAt         DateTime?
+  stopReason        String?
+  currentUrl        String?
+  studentsUnlocked  Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now())
+
+  @@index([status])
+  @@map("browser_sessions")
 }
 
 model Participant {

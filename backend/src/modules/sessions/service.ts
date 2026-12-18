@@ -8,6 +8,7 @@ import {
   getParticipantId,
 } from "../join/service.js";
 import { emitSessionEvent } from "../join/events.js";
+import { stopBrowserForEndedClass } from "../browser/service.js";
 
 const waitingGuestWhere = {
   classRole: "guest" as const,
@@ -228,6 +229,8 @@ export async function endSession(
 
   if (result.kind === "ended") {
     emitSessionEvent(sessionId, { type: "session-ended" });
+    // Always delete the shared browser with the class. Never throws; the reaper retries on failure.
+    await stopBrowserForEndedClass(sessionId);
     await Promise.all(
       [sessionId, ...result.breakoutRoomIds.map((roomId) => `${sessionId}:${roomId}`)]
         .map(deleteLiveKitRoomIfPresent),

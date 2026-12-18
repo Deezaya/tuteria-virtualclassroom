@@ -36,7 +36,6 @@ import {
   Eye,
   EyeOff,
   FileText,
-  Globe,
   Grid2X2,
   Image,
   List,
@@ -160,6 +159,9 @@ import { SettingsPage } from "./settings/SettingsPage";
 import { LibraryDocumentsPicker } from "./library/LibraryDocumentsPicker";
 import { clearGuestToken } from "./api/guestToken";
 import { connectTicketedEventSource } from "./api/ticketedEventSource";
+import { RemoteBrowserControls } from "./browser/RemoteBrowserControls";
+import { RemoteBrowserView } from "./browser/RemoteBrowserView";
+import { useRemoteBrowser } from "./browser/useRemoteBrowser";
 import { useAuth } from "./auth/AuthProvider";
 import { leadingControl } from "./board/leadingControl";
 import type { BoardResourceActions } from "./board/BoardSurface";
@@ -1943,6 +1945,8 @@ function RoomTestControls({
   const serverClockOffsetRef = useRef(0);
   const [localNow, setLocalNow] = useState(() => Date.now());
   const [quizRefreshVersion, setQuizRefreshVersion] = useState(0);
+  const [browserRefreshVersion, setBrowserRefreshVersion] = useState(0);
+  const { status: remoteBrowser, reload: reloadRemoteBrowser } = useRemoteBrowser(sessionId, browserRefreshVersion);
   const [timerToast, setTimerToast] = useState("");
   const timerToastRef = useRef<number | null>(null);
   const notifiedTimerRef = useRef<string | null>(null);
@@ -2219,7 +2223,13 @@ function RoomTestControls({
       (events) => {
         events.addEventListener("timer-changed", handleTimerChanged);
         events.addEventListener("open", () => {
-          if (active) setQuizRefreshVersion((version) => version + 1);
+          if (active) {
+            setQuizRefreshVersion((version) => version + 1);
+            setBrowserRefreshVersion((version) => version + 1);
+          }
+        });
+        events.addEventListener("browser-changed", () => {
+          if (active) setBrowserRefreshVersion((version) => version + 1);
         });
         events.addEventListener("quiz-changed", () => {
           if (active) setQuizRefreshVersion((version) => version + 1);
@@ -4733,6 +4743,15 @@ function RoomTestControls({
               View shared screen
             </button>
           )}
+          {remoteBrowser?.active && !isViewingSpyRoom && (
+            <RemoteBrowserView
+              isPhone={isPhone}
+              key={remoteBrowser.startedAt ?? "browser"}
+              onEnded={reloadRemoteBrowser}
+              sessionId={sessionId}
+              status={remoteBrowser}
+            />
+          )}
           {isScreenShareEnabled && (
             <div className="classroom-screen-share-self" role="status">
               <span>You are sharing your screen</span>
@@ -5403,11 +5422,10 @@ function RoomTestControls({
               </section>
               <section className="classroom-resource-section">
                 <h3>BROWSER</h3>
-                <ResourcePlaceholder
-                  description="Browse any site together inside the class."
-                  icon={<Globe aria-hidden="true" size={18} />}
-                  status="Coming soon"
-                  title="Remote browser"
+                <RemoteBrowserControls
+                  onChanged={reloadRemoteBrowser}
+                  sessionId={sessionId}
+                  status={remoteBrowser}
                 />
               </section>
               <section className="classroom-resource-section">
