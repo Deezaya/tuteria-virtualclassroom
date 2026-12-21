@@ -5575,7 +5575,6 @@ function RoomTestControls({
               <Plus aria-hidden="true" size={17} />
             </button>
           )}
-          {!isPhone && <button aria-label="Settings" disabled title="Coming soon" type="button"><Settings aria-hidden="true" size={17} /></button>}
           {(!isPhone || canUseScreenShare) && (
             <button
               aria-label={isScreenShareEnabled ? "Stop sharing screen" : "Share screen"}
