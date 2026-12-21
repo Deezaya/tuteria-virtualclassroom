@@ -598,6 +598,28 @@ export class BoardEngine implements ToolHost {
     locked.setRoomAppState(roomId, state);
   }
 
+  /** Saves the shared graphing calculator's state. Only hosts can write the locked layer. */
+  updateGraphState(roomId: string, json: string): void {
+    const locked = this.getWritableLockedModel();
+    if (!locked || !this.canManageTabs()) return;
+    locked.setRoomGraphState(roomId, json);
+  }
+
+  /** Creates the shared Graphing room, or opens the existing one. */
+  addGraphingRoom(): string | null {
+    const locked = this.getWritableLockedModel();
+    if (!locked || !this.canManageTabs()) return null;
+    const existing = this.getRooms().find((room) => room.kind === "app" && room.app === "desmos");
+    if (existing) {
+      this.switchToRoom(existing.id);
+      return existing.id;
+    }
+    this.endGesture(true);
+    const roomId = locked.addRoom("Graphing", "app", "desmos");
+    this.switchToTarget(roomId, roomId);
+    return roomId;
+  }
+
   deleteResourcePage(id: string): void {
     const locked = this.getWritableLockedModel();
     const tab = this.getTabs().find((candidate) => candidate.id === id);

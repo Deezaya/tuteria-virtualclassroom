@@ -27,6 +27,8 @@ const environmentSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   // Remote browser. The key stays on the backend; without it the feature reports "not configured".
   HYPERBEAM_API_KEY: z.string().trim().optional(),
+  // Desmos graphing calculator. Optional: without it the calculator says it is not set up.
+  DESMOS_API_KEY: z.string().trim().optional(),
   BROWSER_PROVIDER: z.enum(["hyperbeam"]).default("hyperbeam"),
   GEMINI_TEXT_MODEL: z.string().trim().min(1).default("gemini-3.6-flash"),
   GEMINI_IMAGE_MODEL: z.string().trim().min(1).default("gemini-nano-banana-2.1"),

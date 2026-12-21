@@ -399,9 +399,18 @@ export type BoardRoom = {
   z: string;
   kind: "whiteboard" | "app";
   app: string | null;
-  /** What a shared app currently shows. Only the calculator has any today. */
+  /** What the shared scientific calculator currently shows. */
   appState?: CalculatorState | null;
+  /** The shared graphing calculator's saved state, as JSON text. Opaque: only Desmos reads it. */
+  graphState?: string | null;
 };
+
+/** Largest graph state we store, so one huge graph cannot bloat the board. */
+export const MAX_GRAPH_STATE_LENGTH = 250_000;
+
+function readGraphState(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_GRAPH_STATE_LENGTH ? value : null;
+}
 
 export function readRoom(id: string, map: Y.Map<unknown>): BoardRoom {
   const kind = map.get("kind") === "app" ? "app" : "whiteboard";
@@ -415,6 +424,7 @@ export function readRoom(id: string, map: Y.Map<unknown>): BoardRoom {
     app: kind === "app" && typeof app === "string" ? app : null,
     appState:
       kind === "app" && app === "calculator" ? readCalculatorState(map.get("appState")) : null,
+    graphState: kind === "app" && app === "desmos" ? readGraphState(map.get("graphState")) : null,
   };
 }
 

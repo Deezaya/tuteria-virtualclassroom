@@ -28,6 +28,7 @@ import {
   type BoardTab,
   type BoardPage,
   type CalculatorState,
+  MAX_GRAPH_STATE_LENGTH,
   type VideoPlaybackState,
   type ItemMap,
   type Leading,
@@ -371,6 +372,14 @@ export class BoardModel {
       moreOpen: state.moreOpen,
       justEvaluated: state.justEvaluated,
     });
+  }
+
+  /** Saves the shared graphing calculator's state (JSON text). Not part of undo. */
+  setRoomGraphState(id: string, json: string): void {
+    const map = this.rooms.get(id);
+    if (!map || map.get("kind") !== "app" || map.get("app") !== "desmos") return;
+    if (json.length > MAX_GRAPH_STATE_LENGTH) return;
+    map.set("graphState", json);
   }
 
   resetTabPage(id: string): void {

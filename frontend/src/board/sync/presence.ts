@@ -50,6 +50,7 @@ export function findTutorTab(provider: HocuspocusProvider | null): string | null
   for (const state of states(provider).values()) {
     if (!isRecord(state) || !isRecord(state.user)) continue;
     if (state.user.role !== "tutor" && state.user.role !== "admin") continue;
+    if (state.user.spy === true) continue; // a hidden admin watching is not present
     if (typeof state.tab === "string") return state.tab;
     if (isRecord(state.viewport) && typeof state.viewport.tab === "string") {
       return state.viewport.tab;

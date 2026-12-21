@@ -71,6 +71,8 @@ export default function TuteriaWhiteboard({
       onResourceActionsReady={onResourceActionsReady}
       offerLead={isHost && !spyMode}
       pair={pair}
+      roomId={roomId}
+      sessionId={sessionId}
       subscribeUrls={subscribeUrls}
     />
   );

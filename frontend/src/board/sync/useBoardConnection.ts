@@ -64,6 +64,23 @@ type BoardConnectionOptions = {
   presence?: boolean;
 };
 
+/** Announces this person (name and role) in the board's presence. */
+function announceUser(
+  provider: HocuspocusProvider,
+  displayName: string,
+  classRole: ClassRole,
+  presence: boolean,
+  spyMode: boolean,
+) {
+  if (!presence || classRole === "observer") return;
+  provider.awareness?.setLocalStateField("user", {
+    name: displayName,
+    role: classRole,
+    // A hidden admin watching a breakout is not a tutor who is present there.
+    ...(spyMode ? { spy: true } : {}),
+  });
+}
+
 export function useBoardConnection(
   {
     classRole,
@@ -84,6 +101,11 @@ export function useBoardConnection(
   const docRef = useRef<Y.Doc | null>(null);
   const createBindingRef = useRef(createBinding);
   createBindingRef.current = createBinding;
+  // The name often arrives after the board connects (the video call fills it in). A new name only
+  // updates presence: rebuilding the connection would reset the board view, for example sending a
+  // person who just joined on the tutor's tab back to the main room.
+  const displayNameRef = useRef(displayName);
+  displayNameRef.current = displayName;
 
   useEffect(() => {
     let active = true;
@@ -155,9 +177,7 @@ export function useBoardConnection(
         });
         provider.attach();
         providerRef.current = provider;
-        if (presence && classRole !== "observer") {
-          provider.awareness?.setLocalStateField("user", { name: displayName, role: classRole });
-        }
+        announceUser(provider, displayNameRef.current, classRole, presence, spyMode);
         onAwarenessChange = () => binding.onAwarenessChange();
         provider.on("awarenessChange", onAwarenessChange);
         provider.on("status", ({ status }: { status: string }) => {
@@ -203,7 +223,13 @@ export function useBoardConnection(
       active = false;
       dispose();
     };
-  }, [attempt, classRole, displayName, layer, presence, roomId, sessionId, spyMode]);
+  }, [attempt, classRole, layer, presence, roomId, sessionId, spyMode]);
+
+  // A changed name is shown to others without reconnecting.
+  useEffect(() => {
+    const provider = providerRef.current;
+    if (provider) announceUser(provider, displayName, classRole, presence, spyMode);
+  }, [classRole, displayName, presence, spyMode]);
 
   return {
     connection,
