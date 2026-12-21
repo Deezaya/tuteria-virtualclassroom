@@ -11,6 +11,7 @@ import { authRoutes } from "./modules/auth/routes.js";
 import { boardRoutes } from "./modules/boards/routes.js";
 import { boardUploadRoutes } from "./modules/boards/uploads.js";
 import { browserRoutes } from "./modules/browser/routes.js";
+import { graphingRoutes } from "./modules/graphing/routes.js";
 import { breakoutRoutes } from "./modules/breakouts/routes.js";
 import { chatRoutes } from "./modules/chat/routes.js";
 import { aiRoutes } from "./modules/ai/routes.js";
@@ -116,6 +117,7 @@ export function buildApp() {
   app.register(breakoutRoutes);
   app.register(chatRoutes);
   app.register(browserRoutes);
+  app.register(graphingRoutes);
   app.register(aiRoutes);
   app.register(quizRoutes);
   app.register(libraryRoutes);

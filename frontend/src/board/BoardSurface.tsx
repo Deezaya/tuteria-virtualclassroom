@@ -19,6 +19,7 @@ import { TabBar } from "./ui/TabBar";
 import { Toolbar } from "./ui/Toolbar";
 import { ImportCard, isPdfFile, useBoardImport } from "./ui/useBoardImport";
 import { SharedResourcePage } from "./ui/SharedResourcePage";
+import { GraphingApp } from "./apps/GraphingApp";
 
 /** How often this person's cursor position is shared. */
 const CURSOR_SEND_MS = 100;
@@ -27,7 +28,12 @@ const LASER_SEND_MS = 50;
 /** How often the leading tutor's view is shared while it moves. */
 const VIEW_SEND_MS = 100;
 const NOTICE_MS = 4000;
-const TUTOR_AWARENESS_GRACE_MS = 750;
+/** Once the board has loaded with no tutor in it, how long a joiner still waits for one. */
+const TUTOR_AWARENESS_GRACE_MS = 3000;
+/** Once the board has loaded, the landing must happen within this time; later tutor moves never pull anyone. */
+const JOIN_WINDOW_MS = 10_000;
+/** If the board takes longer than this to load, the joiner simply stays where they are. */
+const JOIN_LOAD_LIMIT_MS = 30_000;
 
 const INITIAL_SNAPSHOT: EngineSnapshot = {
   tool: "hand",
@@ -73,6 +79,10 @@ type BoardSurfaceProps = {
   /** Fires when view links for stored images arrive, to redraw. */
   subscribeUrls(listener: () => void): () => void;
   onResourceActionsReady?(actions: BoardResourceActions | null): void;
+  /** The class session, used to ask for the graphing calculator's key. */
+  sessionId: string;
+  /** The board room (main class or a breakout). A change starts a fresh one-time landing. */
+  roomId?: string | null;
 };
 
 export type BoardResourceActions = {
@@ -85,6 +95,7 @@ export type BoardResourceActions = {
   setRoom(id: string): void;
   addWhiteboardRoom(): string | null;
   addCalculatorRoom(): string | null;
+  addGraphingRoom(): string | null;
   closeRoom(id: string): void;
   importFile(file: File): void;
   addVideoPage(videoId: string): string | null;
@@ -105,6 +116,8 @@ export function BoardSurface({
   offerLead,
   subscribeUrls,
   onResourceActionsReady,
+  sessionId,
+  roomId,
 }: BoardSurfaceProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -112,9 +125,13 @@ export function BoardSurface({
   const engineRef = useRef<BoardEngine | null>(null);
   const [engine, setEngine] = useState<BoardEngine | null>(null);
   const [notice, setNotice] = useState("");
+  /** True once the one-time landing on the tutor's tab is finished (done, given up, or the person moved). */
   const joinedAtTutorViewRef = useRef(false);
-  const tutorJoinTargetRef = useRef<string | null>(null);
-  const tutorJoinTargetCapturedRef = useRef(false);
+  const joinStartedAtRef = useRef<number | null>(null);
+  /** When both documents of the board had loaded, so the tutor's tab and the rooms were known. */
+  const joinLoadedAtRef = useRef<number | null>(null);
+  /** Set while this code itself switches tabs, so that is not mistaken for the person moving. */
+  const joinSwitchRef = useRef(false);
   /** Leading Mode as seen by a student: following, or waiting for the tutor. */
   const [follow, setFollow] = useState<"following" | "waiting" | null>(null);
   const editableRef = useRef(canEdit);
@@ -215,59 +232,86 @@ export function BoardSurface({
     engine?.setLockedModel(pair.locked);
   }, [engine, pair.locked]);
 
-  // On join, start at a tutor's announced page once. Leading Mode continues to
-  // use its existing viewport-following behavior and is not changed here.
+  // A different board room (a breakout, or back to the main room) is a new join, with its own tutor tab.
+  useEffect(() => {
+    joinedAtTutorViewRef.current = false;
+    joinStartedAtRef.current = null;
+    joinLoadedAtRef.current = null;
+  }, [roomId]);
+
+  // On join, start on the tab a tutor or admin currently has open, once. The tutor announces their tab
+  // in board awareness; this only reads it. Leading Mode keeps its own following and is not changed.
   useEffect(() => {
     if (!engine || !pair.locked || isHost || joinedAtTutorViewRef.current) return;
-    let missingTutorTimer: number | null = null;
-    const clearMissingTutorTimer = () => {
-      if (missingTutorTimer !== null) window.clearTimeout(missingTutorTimer);
-      missingTutorTimer = null;
+    const locked = pair.locked;
+    if (joinStartedAtRef.current === null) joinStartedAtRef.current = Date.now();
+    let graceTimer: number | null = null;
+    let deadlineTimer: number | null = null;
+    const clearTimers = () => {
+      if (graceTimer !== null) window.clearTimeout(graceTimer);
+      if (deadlineTimer !== null) window.clearTimeout(deadlineTimer);
+      graceTimer = null;
+      deadlineTimer = null;
+    };
+    const finish = () => {
+      joinedAtTutorViewRef.current = true;
+      clearTimers();
+    };
+    const startDeadline = (from: number, limit: number) => {
+      if (deadlineTimer !== null) window.clearTimeout(deadlineTimer);
+      deadlineTimer = window.setTimeout(finish, Math.max(0, limit - (Date.now() - from)));
     };
     const tryJoinAtTutorView = () => {
       if (joinedAtTutorViewRef.current) return;
       if (leading !== null) {
-        joinedAtTutorViewRef.current = true;
-        clearMissingTutorTimer();
+        finish(); // Leading Mode decides where students are
         return;
       }
-
-      const tutorTab = tutorJoinTargetCapturedRef.current
-        ? tutorJoinTargetRef.current
-        : findTutorTab(getProvider());
+      const tutorTab = findTutorTab(getProvider());
+      // The tutor is on the board's default page: that is where this person already is.
+      if (tutorTab === DEFAULT_TAB_ID) {
+        finish();
+        return;
+      }
       if (tutorTab) {
-        tutorJoinTargetRef.current = tutorTab;
-        tutorJoinTargetCapturedRef.current = true;
-        clearMissingTutorTimer();
-        const room = pair.locked?.getRoomForTarget(tutorTab);
-        if (room && engine.setJoinTarget(room.id, tutorTab)) {
-          joinedAtTutorViewRef.current = true;
-        }
-        return;
-      }
-
-      if (pair.connection === "Connected" && missingTutorTimer === null) {
-        missingTutorTimer = window.setTimeout(() => {
-          missingTutorTimer = null;
-          if (findTutorTab(getProvider()) === null) {
-            tutorJoinTargetCapturedRef.current = true;
-            joinedAtTutorViewRef.current = true;
-          } else {
-            tryJoinAtTutorView();
+        const room = locked.getRoomForTarget(tutorTab);
+        if (room) {
+          joinSwitchRef.current = true;
+          const moved = engine.setJoinTarget(room.id, tutorTab);
+          joinSwitchRef.current = false;
+          if (moved) {
+            finish();
+            return;
           }
+        }
+      }
+      // "Connected" only means the shared socket is open. The tutor's tab reaches this person just
+      // before the main document finishes loading, and the rooms come with the locked document. On a
+      // refresh both can take seconds, so nothing is decided until both have loaded.
+      const loaded = getProvider()?.isSynced === true && locked.getSchemaStatus() !== "pending";
+      if (!loaded) return;
+      if (joinLoadedAtRef.current === null) joinLoadedAtRef.current = Date.now();
+      startDeadline(joinLoadedAtRef.current, JOIN_WINDOW_MS);
+      if (tutorTab === null && graceTimer === null) {
+        graceTimer = window.setTimeout(() => {
+          graceTimer = null;
+          if (findTutorTab(getProvider()) === null) finish(); // no tutor here: keep the normal board
+          else tryJoinAtTutorView();
         }, TUTOR_AWARENESS_GRACE_MS);
       }
     };
 
+    // A board that never finishes loading does not pull the person somewhere much later.
+    startDeadline(joinStartedAtRef.current, JOIN_LOAD_LIMIT_MS);
     tryJoinAtTutorView();
     const unsubscribeAwareness = subscribeAwareness(tryJoinAtTutorView);
     const unsubscribeLocked = pair.locked.subscribe(tryJoinAtTutorView);
     return () => {
-      clearMissingTutorTimer();
+      clearTimers();
       unsubscribeAwareness();
       unsubscribeLocked();
     };
-  }, [engine, getProvider, isHost, leading, pair.connection, pair.locked, subscribeAwareness]);
+  }, [engine, getProvider, isHost, leading, pair.locked, subscribeAwareness]);
 
   useEffect(() => {
     if (!engine) return;
@@ -310,9 +354,22 @@ export function BoardSurface({
     engine?.subscribe ?? noSubscribe,
     engine?.getSnapshot ?? initialSnapshot,
   );
+  // If the person picks a tab themselves (for example Back to Main room) before the landing finishes,
+  // the landing is cancelled so it never fights them.
+  useEffect(() => {
+    if (joinedAtTutorViewRef.current || joinSwitchRef.current) return;
+    if (snapshot.roomId !== MAIN_ROOM_ID || snapshot.tab !== DEFAULT_TAB_ID) {
+      joinedAtTutorViewRef.current = true;
+    }
+  }, [snapshot.roomId, snapshot.tab]);
+
   const activeRoom = snapshot.rooms.find((room) => room.id === snapshot.roomId);
   const activeApp = activeRoom?.kind === "app" && snapshot.tab === activeRoom.id ? activeRoom.app : null;
   const calculatorRoom = snapshot.rooms.find((room) => room.kind === "app" && room.app === "calculator");
+  const graphingRoom = snapshot.rooms.find((room) => room.kind === "app" && room.app === "desmos");
+  // Once opened, the graph stays mounted (hidden) so switching tabs keeps it; it is never created before then.
+  const graphingOpenedRef = useRef(false);
+  if (activeApp === "desmos") graphingOpenedRef.current = true;
   const activeTab = snapshot.tabs.find((tab) => tab.id === snapshot.tab);
   const updateVideoPlayback = useCallback(
     (id: string, playback: VideoPlaybackState) => engine?.updateVideoPlayback(id, playback),
@@ -331,6 +388,7 @@ export function BoardSurface({
       setRoom: (id) => engine.setRoom(id),
       addWhiteboardRoom: () => engine.addWhiteboardRoom(),
       addCalculatorRoom: () => engine.addCalculatorRoom(),
+      addGraphingRoom: () => engine.addGraphingRoom(),
       closeRoom: (id) => engine.deleteRoom(id),
       importFile: (file) => {
         if (isPdfFile(file)) void importer.addPdf(file);
@@ -473,7 +531,23 @@ export function BoardSurface({
             />
           </div>
         )}
-        {activeApp && activeApp !== "calculator" && (
+        {graphingRoom && graphingOpenedRef.current && (
+          <div
+            aria-hidden={activeApp !== "desmos"}
+            className={`tb-app-layer${activeApp === "desmos" ? " is-active" : ""}`}
+            key={graphingRoom.id}
+          >
+            <GraphingApp
+              active={activeApp === "desmos"}
+              canControl={isHost && snapshot.canManageTabs}
+              onBackToMainRoom={() => engine?.setRoom(MAIN_ROOM_ID)}
+              onChange={(json) => engine?.updateGraphState(graphingRoom.id, json)}
+              sessionId={sessionId}
+              state={graphingRoom.graphState ?? null}
+            />
+          </div>
+        )}
+        {activeApp && activeApp !== "calculator" && activeApp !== "desmos" && (
           <div className="tb-app-unavailable" role="status">
             This app is not available in this version.
           </div>

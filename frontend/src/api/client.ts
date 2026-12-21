@@ -1023,6 +1023,12 @@ export function saveSpaceSettings(
   });
 }
 
+export function getGraphingKey(sessionId: string): Promise<{ configured: boolean; apiKey: string | null }> {
+  return request<{ configured: boolean; apiKey: string | null }>(
+    `/sessions/${encodeURIComponent(sessionId)}/graphing/key`,
+  );
+}
+
 export type BrowserViewingLink =
   | { kind: "embed"; url: string }
   | { kind: "livekit"; url: string; token: string; room: string };

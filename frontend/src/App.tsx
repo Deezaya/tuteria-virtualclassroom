@@ -5372,6 +5372,10 @@ function RoomTestControls({
                 <ResourcePlaceholder
                   description="Plot functions and data"
                   icon={<TrendingUp aria-hidden="true" size={18} />}
+                  onClick={boardActions ? () => {
+                    if (boardActions.addGraphingRoom()) setResourcesOpen(false);
+                  } : undefined}
+                  status={null}
                   title="Graphing · Desmos"
                 />
                 <ResourcePlaceholder
