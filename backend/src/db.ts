@@ -23,3 +23,10 @@ function databaseUrlWithPoolDefaults(): string | undefined {
 }
 
 export const prisma = new PrismaClient({ datasourceUrl: databaseUrlWithPoolDefaults() });
+
+/**
+ * Room for a multi-step transaction on a slow connection to the database. Prisma's defaults
+ * (wait 2 seconds to start, 5 seconds to finish) are too short when each step takes about a
+ * second, and the transaction is then cancelled halfway, so ending a class fails.
+ */
+export const SLOW_NETWORK_TRANSACTION = { maxWait: 15_000, timeout: 30_000 } as const;

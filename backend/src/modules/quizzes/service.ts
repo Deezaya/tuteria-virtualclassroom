@@ -1,6 +1,6 @@
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
-import { prisma } from "../../db.js";
+import { prisma, SLOW_NETWORK_TRANSACTION } from "../../db.js";
 import {
   getGuestTokenPayload,
   getOptionalUser,
@@ -161,7 +161,7 @@ export async function updateSpaceQuiz(
         },
       },
     });
-  });
+  }, SLOW_NETWORK_TRANSACTION);
 }
 
 export async function duplicateSpaceQuiz(spaceId: string, quizId: string) {
