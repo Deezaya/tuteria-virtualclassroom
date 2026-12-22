@@ -36,6 +36,14 @@ enum QuizRunStatus {
   ended
 }
 
+// How a live quiz is timed: not at all (the tutor moves everyone along), a fixed time per question
+// (it moves on by itself), or one time limit for the whole quiz (students move around on their own).
+enum QuizTimerMode {
+  none
+  per_question
+  whole_quiz
+}
+
 enum LibraryVisibility {
   private
   organisation
@@ -268,6 +276,11 @@ model QuizRun {
   status            QuizRunStatus @default(ready)
   currentQuestion   Int           @default(0)
   showResults       Boolean       @default(false)
+  timerMode         QuizTimerMode @default(none)
+  /// Per-question mode: seconds each question stays open.
+  questionSeconds   Int?
+  /// Whole-quiz mode: seconds for the whole quiz.
+  totalSeconds      Int?
   createdAt         DateTime      @default(now())
   startedAt         DateTime?
   endedAt           DateTime?
