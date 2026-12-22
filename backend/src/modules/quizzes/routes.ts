@@ -12,6 +12,7 @@ import {
   deleteSpaceQuiz,
   duplicateSpaceQuiz,
   findQuizParticipant,
+  finishQuizRun,
   getPublicQuizState,
   getQuizResults,
   launchSpaceQuiz,
@@ -23,6 +24,7 @@ import {
   updateQuizRun,
   updateSpaceQuiz,
 } from "./service.js";
+import { PER_QUESTION_SECONDS, WHOLE_QUIZ_MINUTES } from "./timing.js";
 
 const spaceParams = z.object({ spaceId: z.string().uuid() });
 const spaceQuizParams = z.object({
@@ -38,8 +40,21 @@ const sessionRunParams = z.object({
   sessionId: z.string().uuid(),
   runId: z.string().uuid(),
 });
+const timerSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("none") }),
+  z.object({
+    mode: z.literal("per_question"),
+    questionSeconds: z.number().int().min(PER_QUESTION_SECONDS.min).max(PER_QUESTION_SECONDS.max),
+  }),
+  z.object({
+    mode: z.literal("whole_quiz"),
+    totalMinutes: z.number().int().min(WHOLE_QUIZ_MINUTES.min).max(WHOLE_QUIZ_MINUTES.max),
+  }),
+]);
 const controlSchema = z.object({
   action: z.enum(["start", "next", "previous", "show-results", "hide-results", "end"]),
+  /** How the quiz is timed; only read when starting it. */
+  timer: timerSchema.optional(),
 });
 const answerSchema = z.object({
   questionIndex: z.number().int().min(0).max(49),
@@ -103,14 +118,16 @@ function isUniqueViolation(error: unknown): boolean {
   );
 }
 
+/** The tutor or admin making the request (their place in this class), or null after replying 403. */
 async function requireHost(
   request: FastifyRequest,
   reply: FastifyReply,
   sessionId: string,
-): Promise<boolean> {
-  if (await findSessionHost(request, sessionId)) return true;
+): Promise<{ id: string } | null> {
+  const host = await findSessionHost(request, sessionId);
+  if (host) return host;
   reply.code(403).send({ message: "Only an admitted tutor or admin can manage the live quiz." });
-  return false;
+  return null;
 }
 
 export const quizRoutes: FastifyPluginAsync = async (app) => {
@@ -192,7 +209,8 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const params = sessionQuizParams.safeParse(request.params);
       if (!params.success) return invalid(reply);
-      if (!(await requireHost(request, reply, params.data.sessionId))) return;
+      const host = await requireHost(request, reply, params.data.sessionId);
+      if (!host) return;
       const session = await prisma.session.findUnique({
         where: { id: params.data.sessionId },
         select: { spaceId: true, endedAt: true },
@@ -205,6 +223,7 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
           params.data.sessionId,
           params.data.quizId,
           session.spaceId,
+          host.id,
         );
         broadcastQuizChanged(params.data.sessionId, run.id, request.log);
         return reply.code(201).send({ run });
@@ -229,7 +248,10 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
         return serviceError(reply, error);
       }
       if (!participant) return reply.code(401).send({ message: "Admitted participant required." });
-      return getPublicQuizState(params.data.sessionId, participant);
+      const state = await getPublicQuizState(params.data.sessionId, participant);
+      // The quiz's time just ran out: tell everyone, so every screen shows the results.
+      if (state.autoEnded && state.runId) broadcastQuizChanged(params.data.sessionId, state.runId, request.log);
+      return state;
     },
   );
 
@@ -245,6 +267,7 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
           params.data.sessionId,
           params.data.runId,
           body.data.action,
+          body.data.timer,
         );
         broadcastQuizChanged(params.data.sessionId, run.id, request.log);
         return { run };
@@ -280,6 +303,33 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
           runId: params.data.runId,
         });
         return reply.code(201).send({ answer });
+      } catch (error) {
+        return serviceError(reply, error);
+      }
+    },
+  );
+
+  app.post(
+    "/sessions/:sessionId/quizzes/:runId/finish",
+    async (request, reply) => {
+      const params = sessionRunParams.safeParse(request.params);
+      if (!params.success) return invalid(reply);
+      let participant;
+      try {
+        participant = await findQuizParticipant(request, params.data.sessionId);
+      } catch (error) {
+        return serviceError(reply, error);
+      }
+      if (!participant) return reply.code(401).send({ message: "Admitted participant required." });
+      try {
+        const run = await finishQuizRun({
+          sessionId: params.data.sessionId,
+          runId: params.data.runId,
+          participant,
+        });
+        // Only the tutor's results change, so the class event stream is enough.
+        emitSessionEvent(params.data.sessionId, { type: "quiz-changed", runId: run.id });
+        return { finished: true };
       } catch (error) {
         return serviceError(reply, error);
       }

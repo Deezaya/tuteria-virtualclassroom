@@ -166,6 +166,8 @@ model Participant {
   breakoutRoom   BreakoutRoom? @relation(fields: [breakoutRoomId], references: [id], onDelete: SetNull)
   chatMessages ChatMessage[]
   quizAnswers  QuizAnswer[]
+  quizFinishes QuizRunFinish[]
+  quizRunsLaunched QuizRun[] @relation("QuizRunLauncher")
   eventStreamTickets EventStreamTicket[]
 
   @@index([sessionId, status])
@@ -284,10 +286,26 @@ model QuizRun {
   createdAt         DateTime      @default(now())
   startedAt         DateTime?
   endedAt           DateTime?
+  /// The tutor or admin (their place in this class) who launched the quiz.
+  launchedById      String?       @db.Uuid
+  launchedBy        Participant?  @relation("QuizRunLauncher", fields: [launchedById], references: [id], onDelete: SetNull)
   answers           QuizAnswer[]
+  finishes          QuizRunFinish[]
 
   @@index([sessionId, status, createdAt])
   @@map("quiz_runs")
+}
+
+// A student who handed in a whole-quiz early: their answers are locked and they see their mark.
+model QuizRunFinish {
+  runId         String      @db.Uuid
+  run           QuizRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  participantId String      @db.Uuid
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  finishedAt    DateTime    @default(now())
+
+  @@id([runId, participantId])
+  @@map("quiz_run_finishes")
 }
 
 model QuizAnswer {
