@@ -382,6 +382,9 @@ export function AiAssistant({ kind, onClose, onAddImage }: Props) {
 
             <p className="ai-assistant-input-count">{inputLength} / 1000 characters</p>
             {error && <p className="ai-assistant-error" role="alert">{error}</p>}
+            {loading && kind === "quiz" && (
+              <p className="ai-assistant-wait" role="status">Generating, this can take up to a minute.</p>
+            )}
             <button className="ai-assistant-primary ai-assistant-submit" disabled={loading || inputLength > 1000} type="submit">
               {loading ? (
                 <>

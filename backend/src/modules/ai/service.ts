@@ -1,7 +1,11 @@
+import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import { config } from "../../config.js";
 
+/** Quick requests (notes, images) give up after this long. */
 const REQUEST_TIMEOUT_MS = 30_000;
+/** A whole quiz is a long answer, so it gets more time. Keep in step with the quiz screens' wait message. */
+const QUIZ_TIMEOUT_MS = 90_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -30,10 +34,30 @@ export class AiServiceError extends Error {
   constructor(
     readonly statusCode: number,
     message: string,
+    /** Why it failed, for the server log only. Never contains the API key. */
+    readonly detail?: string,
   ) {
     super(message);
     this.name = "AiServiceError";
   }
+}
+
+/** A short, log-safe description of what the AI service answered. */
+async function describeFailedResponse(response: Response): Promise<string> {
+  let body = "";
+  try {
+    body = (await response.text()).slice(0, 500);
+  } catch {
+    // The body could not be read; the status is still useful.
+  }
+  return `HTTP ${response.status}${body ? `: ${body}` : ""}`;
+}
+
+/** The underlying network error (for example a dropped connection), without request headers. */
+function describeNetworkError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error).slice(0, 300);
+  const cause = error.cause instanceof Error ? ` (${error.cause.name}: ${error.cause.message})` : "";
+  return `${error.name}: ${error.message}${cause}`.slice(0, 500);
 }
 
 export type AiQuotaResult =
@@ -81,7 +105,10 @@ type InteractionRequest = {
   input: string;
   system_instruction: string;
   store: false;
+  generation_config?: { thinking_level: ThinkingLevel };
 };
+
+type ThinkingLevel = "minimal" | "low";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -147,23 +174,68 @@ function extractImage(response: unknown): { data: string; mimeType: string } | n
   return null;
 }
 
+/**
+ * The least thinking a model accepts, so it answers sooner. Per Google's thinking docs, these models
+ * accept "minimal"; other Gemini 3 models go down to "low". Older models use a different setting,
+ * so they keep their default.
+ */
+const MINIMAL_THINKING_MODELS = new Set([
+  "gemini-3.6-flash",
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+]);
+
+function lowestThinkingLevel(model: string): ThinkingLevel | null {
+  const name = model.replace(/^models\//, "");
+  if (MINIMAL_THINKING_MODELS.has(name)) return "minimal";
+  if (name.startsWith("gemini-3")) return "low";
+  return null;
+}
+
+/** A short summary of the token use Gemini reports, for the timing log. */
+function usageSummary(payload: unknown): Record<string, number> {
+  if (!isRecord(payload) || !isRecord(payload.usage)) return {};
+  const summary: Record<string, number> = {};
+  for (const field of ["total_thought_tokens", "total_output_tokens", "total_tokens"]) {
+    const value = payload.usage[field];
+    if (typeof value === "number") summary[field] = value;
+  }
+  return summary;
+}
+
+type InteractionOptions = {
+  /** Why the call was made, for the log (for example "quiz"). */
+  purpose: string;
+  log: FastifyBaseLogger;
+  timeoutMs?: number;
+  /** Ask for as little thinking as the model allows, for faster answers. */
+  minimalThinking?: boolean;
+};
+
 async function createInteraction(
   model: string,
   input: string,
+  { purpose, log, timeoutMs = REQUEST_TIMEOUT_MS, minimalThinking = false }: InteractionOptions,
 ): Promise<unknown> {
   const apiKey = config.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new AiServiceError(503, "AI is not set up. Please contact your administrator.");
   }
 
+  const thinkingLevel = minimalThinking ? lowestThinkingLevel(model) : null;
   const body: InteractionRequest = {
     model,
     input,
     system_instruction: educationalSystemInstruction,
     store: false,
+    ...(thinkingLevel ? { generation_config: { thinking_level: thinkingLevel } } : {}),
   };
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
+  let outcome = "failed";
+  let usage: Record<string, number> = {};
 
   try {
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -178,25 +250,45 @@ async function createInteraction(
     });
 
     if (!response.ok) {
+      const detail = await describeFailedResponse(response);
       if (response.status === 429) {
-        throw new AiServiceError(429, "The AI service is busy. Please try again shortly.");
+        throw new AiServiceError(429, "The AI service is busy. Please try again shortly.", detail);
       }
-      throw new AiServiceError(502, "The AI service could not complete this request. Please try again.");
+      throw new AiServiceError(502, "The AI service could not complete this request. Please try again.", detail);
     }
 
     const payload: unknown = await response.json();
+    usage = usageSummary(payload);
     if (isRecord(payload) && payload.status && payload.status !== "completed") {
-      throw new AiServiceError(502, "The AI service could not complete this request. Please try again.");
+      throw new AiServiceError(
+        502,
+        "The AI service could not complete this request. Please try again.",
+        `Interaction status: ${String(payload.status).slice(0, 100)}`,
+      );
     }
+    outcome = "completed";
     return payload;
   } catch (error) {
     if (error instanceof AiServiceError) throw error;
     if (controller.signal.aborted) {
-      throw new AiServiceError(504, "The AI request took too long. Please try again.");
+      outcome = "timed out";
+      throw new AiServiceError(
+        504,
+        "The AI request took too long. Please try again.",
+        `No answer within ${timeoutMs / 1000} seconds`,
+      );
     }
-    throw new AiServiceError(502, "The AI service could not complete this request. Please try again.");
+    throw new AiServiceError(
+      502,
+      "The AI service could not complete this request. Please try again.",
+      describeNetworkError(error),
+    );
   } finally {
     clearTimeout(timeout);
+    log.info(
+      { purpose, model, thinkingLevel: thinkingLevel ?? "default", ms: Date.now() - startedAt, outcome, ...usage },
+      "Gemini call finished",
+    );
   }
 }
 
@@ -204,12 +296,13 @@ export async function generateLearningResource(input: {
   kind: "lesson notes" | "worksheet" | "summary";
   topic: string;
   classLevel: string;
-}): Promise<{ text: string }> {
+}, log: FastifyBaseLogger): Promise<{ text: string }> {
   const response = await createInteraction(
     config.GEMINI_TEXT_MODEL,
     `Create ${input.kind} for class level "${input.classLevel}" about "${input.topic}". ` +
       "Make the result accurate, clearly organized, concise, and ready for a tutor to review. " +
       "Return Markdown text only.",
+    { purpose: "learning-resource", log },
   );
   const text = extractText(response);
   if (!text) {
@@ -222,7 +315,7 @@ export async function generateQuiz(input: {
   topic: string;
   questionCount: number;
   difficulty: "easy" | "medium" | "hard";
-}): Promise<{ quiz: GeneratedQuiz }> {
+}, log: FastifyBaseLogger): Promise<{ quiz: GeneratedQuiz }> {
   const response = await createInteraction(
     config.GEMINI_TEXT_MODEL,
     `Create exactly ${input.questionCount} ${input.difficulty} multiple-choice quiz questions ` +
@@ -230,6 +323,8 @@ export async function generateQuiz(input: {
       '{"title":"...","questions":[{"question":"...","options":["...","...","...","..."],' +
       '"answerIndex":0,"explanation":"..."}]}. Each question must have exactly four options; ' +
       "answerIndex must be the zero-based index of the correct option. Include a short explanation.",
+    // A full quiz is a long answer: more time, and as little thinking as the model allows.
+    { purpose: "quiz", log, timeoutMs: QUIZ_TIMEOUT_MS, minimalThinking: true },
   );
   const text = extractText(response);
   const jsonText = text
@@ -253,11 +348,12 @@ export async function generateQuiz(input: {
 
 export async function generateImage(input: {
   description: string;
-}): Promise<{ mimeType: "image/png"; data: string }> {
+}, log: FastifyBaseLogger): Promise<{ mimeType: "image/png"; data: string }> {
   const response = await createInteraction(
     config.GEMINI_IMAGE_MODEL,
     `Create one clear, classroom-appropriate educational illustration based on this description: ` +
       `"${input.description}". Use age-appropriate visual content and return a PNG image.`,
+    { purpose: "image", log },
   );
   const image = extractImage(response);
   if (!image || image.mimeType !== "image/png") {

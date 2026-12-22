@@ -7460,6 +7460,18 @@ label.quiz-run-option {
   text-align: right;
 }
 
+/* "This can take up to a minute" while a quiz is generated. */
+.ai-assistant-wait,
+.quiz-ai-wait {
+  margin: 0;
+  color: #53627a;
+  font-size: 11px;
+}
+
+.quiz-ai-wait {
+  margin-top: 8px;
+}
+
 .ai-assistant-primary,
 .ai-assistant-secondary {
   display: inline-flex;
