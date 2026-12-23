@@ -24,6 +24,7 @@ import {
   updateQuizRun,
   updateSpaceQuiz,
 } from "./service.js";
+import { listQuizRecords, quizRecordsQuerySchema } from "./records.js";
 import { PER_QUESTION_SECONDS, WHOLE_QUIZ_MINUTES } from "./timing.js";
 
 const spaceParams = z.object({ spaceId: z.string().uuid() });
@@ -345,6 +346,18 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
       const results = await getQuizResults(params.data.sessionId, params.data.runId);
       if (!results) return reply.code(404).send({ message: "Quiz run not found." });
       return { results };
+    },
+  );
+
+  // Quiz records for the admin pages: admins see every space, tutors their own spaces.
+  app.get(
+    "/quiz-records",
+    { preHandler: requireRoles("admin", "tutor") },
+    async (request, reply) => {
+      const query = quizRecordsQuerySchema.safeParse(request.query);
+      if (!query.success) return invalid(reply, "Invalid quiz records filter.");
+      if (!request.currentUser) return reply.code(401).send({ message: "Authentication required" });
+      return listQuizRecords(request.currentUser, query.data);
     },
   );
 };

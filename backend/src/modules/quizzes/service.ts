@@ -38,7 +38,7 @@ const questionSnapshotSchema = z.array(z.object({
 }));
 
 type QuizQuestionInput = z.infer<typeof questionSchema>;
-type QuizSnapshotQuestion = z.infer<typeof questionSnapshotSchema>[number];
+export type QuizSnapshotQuestion = z.infer<typeof questionSnapshotSchema>[number];
 
 export class QuizServiceError extends Error {
   constructor(
@@ -59,7 +59,7 @@ function normalizedQuestion(question: QuizQuestionInput) {
   };
 }
 
-function readSnapshot(value: unknown): QuizSnapshotQuestion[] {
+export function readSnapshot(value: unknown): QuizSnapshotQuestion[] {
   const parsed = questionSnapshotSchema.safeParse(value);
   if (!parsed.success) {
     throw new Error("Stored quiz run question snapshot is invalid.");
@@ -296,7 +296,7 @@ export type TimerSettings =
 /** A run that ended this recently still shows its results (each student's own mark, the tutor's table). */
 const RECENT_RESULT_MS = 3 * 60 * 60 * 1000;
 
-const runSelect = {
+export const runSelect = {
   id: true,
   title: true,
   questionsSnapshot: true,
@@ -310,7 +310,7 @@ const runSelect = {
   endedAt: true,
 } satisfies Prisma.QuizRunSelect;
 
-type RunRow = Prisma.QuizRunGetPayload<{ select: typeof runSelect }>;
+export type RunRow = Prisma.QuizRunGetPayload<{ select: typeof runSelect }>;
 
 type AnswerRow = {
   questionIndex: number;
@@ -365,7 +365,7 @@ async function settleRun(run: RunRow, questionCount: number, now: number): Promi
  * How each question went for one student, and whether they are done (they see their mark then).
  * A run the tutor ended counts as done for everyone.
  */
-function evaluateStudent(
+export function evaluateStudent(
   run: RunRow,
   questionCount: number,
   { answers, opens, finishedAt }: StudentProgress,
@@ -421,7 +421,7 @@ function markFrom(outcomes: readonly QuestionOutcome[], questions: readonly Quiz
 }
 
 /** One student's answers, when each question was sent to them, and when they handed in (if early). */
-type StudentProgress = {
+export type StudentProgress = {
   answers: AnswerRow[];
   opens: OpenTime[];
   finishedAt: Date | null;
@@ -484,7 +484,7 @@ const participantSelect = {
 } satisfies Prisma.ParticipantSelect;
 
 /** How a person is named in quiz results. */
-function participantName(person: { displayName: string | null; classRole: string; user: { name: string } | null }) {
+export function participantName(person: { displayName: string | null; classRole: string; user: { name: string } | null }) {
   return person.user?.name ?? person.displayName ?? (person.classRole === "guest" ? "Guest" : "Participant");
 }
 

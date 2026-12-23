@@ -155,6 +155,7 @@ import {
 } from "./api/client";
 import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
 import { QuizLibrary } from "./quizzes/QuizLibrary";
+import { QuizRecordsPage } from "./quizzes/QuizRecordsPage";
 import { QuizRunPanel } from "./quizzes/QuizRunPanel";
 import { LibraryPage } from "./library/LibraryPage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -392,7 +393,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   return children;
 }
 
-function Icon({ name }: { name: "spaces" | "sessions" | "library" | "settings" }) {
+function Icon({ name }: { name: "spaces" | "sessions" | "quizzes" | "library" | "settings" }) {
   const paths = {
     spaces: (
       <>
@@ -406,6 +407,14 @@ function Icon({ name }: { name: "spaces" | "sessions" | "library" | "settings" }
       <>
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7v5l3 2" />
+      </>
+    ),
+    quizzes: (
+      <>
+        <path d="M9 4h6" />
+        <rect x="5" y="3" width="14" height="18" rx="2" />
+        <path d="m8.5 11 1.5 1.5L13 9.5" />
+        <path d="M8.5 16.5h7" />
       </>
     ),
     library: (
@@ -448,6 +457,7 @@ function AppShell() {
   const navItems = [
     { to: "/spaces", label: "Spaces", icon: "spaces" as const },
     { to: "/sessions", label: "Sessions", icon: "sessions" as const },
+    { to: "/quiz-results", label: "Quiz results", icon: "quizzes" as const },
     { to: "/library", label: "Library", icon: "library" as const },
     { to: "/settings", label: "Settings", icon: "settings" as const },
   ];
@@ -459,7 +469,10 @@ function AppShell() {
         <p className="sidebar-label">WORKSPACE</p>
         <nav className="side-nav" aria-label="Workspace">
           {navItems
-            .filter((item) => item.to !== "/library" || user?.role === "admin" || user?.role === "tutor")
+            .filter((item) =>
+              (item.to !== "/library" && item.to !== "/quiz-results")
+              || user?.role === "admin"
+              || user?.role === "tutor")
             .map((item) => (
             <NavLink
               className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
@@ -6788,6 +6801,7 @@ export function App() {
       >
         <Route path="/spaces" element={<SpacesPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
+        <Route path="/quiz-results" element={<QuizRecordsPage />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>

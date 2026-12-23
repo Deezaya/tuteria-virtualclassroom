@@ -8243,3 +8243,108 @@ label.quiz-run-option {
   }
 }
 
+
+/* ---- Quiz results page (admin): reuses the Sessions page look ---- */
+
+.quiz-records-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(160px, 280px));
+  gap: 11px;
+}
+
+.quiz-records-note {
+  margin: -14px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.quiz-record-row {
+  display: grid;
+  width: 100%;
+  min-height: 80px;
+  grid-template-columns: minmax(180px, 2fr) minmax(100px, 1fr) minmax(110px, 1fr) minmax(130px, 1.2fr) 90px 20px;
+  align-items: center;
+  gap: 15px;
+  padding: 14px 19px;
+  border: 0;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+
+.quiz-record-row:hover {
+  background: #fbfcff;
+}
+
+.quiz-record-panel .quiz-scores th[scope="row"] {
+  white-space: nowrap;
+}
+
+.quiz-record-guest {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eef2f8;
+  color: #5f6b7a;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+@media (max-width: 1120px) {
+  .quiz-record-row {
+    grid-template-columns: minmax(150px, 1.6fr) minmax(90px, 1fr) minmax(120px, 1.2fr) 90px 20px;
+  }
+
+  /* The timer column gives way first. */
+  .quiz-record-row > .session-metric:nth-child(3) {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .quiz-records-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .quiz-record-row {
+    grid-template-columns: minmax(0, 1fr) auto 18px;
+    gap: 8px 11px;
+    padding: 13px;
+  }
+
+  .quiz-record-row .session-space {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .quiz-record-row .session-status {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .quiz-record-row .session-chevron {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  /* Who launched it and the score sit on a second line; the timer stays hidden. */
+  .quiz-record-row > .session-metric {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    grid-column: 1 / -1;
+  }
+
+  .quiz-record-row > .session-metric:nth-child(3) {
+    display: none;
+  }
+
+  .quiz-record-row > .session-metric > span {
+    font-size: 9px;
+  }
+
+  .quiz-record-row > .session-metric strong {
+    font-size: 10px;
+  }
+}

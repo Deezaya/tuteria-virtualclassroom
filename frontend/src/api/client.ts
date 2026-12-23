@@ -1117,6 +1117,67 @@ export function getQuizResults(
   );
 }
 
+/** One student's mark in a recorded quiz. `key` is "user:…" (signed in) or "guest:…" (one class only). */
+export type QuizRecordStudent = {
+  key: string;
+  name: string;
+  guest: boolean;
+  correct: number;
+  wrong: number;
+  timedOut: number;
+  notAnswered: number;
+  total: number;
+  status: "finished" | "in-progress";
+};
+
+/** A quiz that was started in a class, with who launched it and every student's mark. */
+export type QuizRecord = {
+  id: string;
+  title: string;
+  space: { id: string; name: string };
+  sessionId: string;
+  startedAt: string;
+  endedAt: string | null;
+  status: "running" | "ended";
+  launchedBy: string | null;
+  timer: { mode: QuizTimerMode; questionSeconds: number | null; totalSeconds: number | null };
+  questionCount: number;
+  studentCount: number;
+  averageCorrect: number | null;
+  /** Everyone's marks; only the chosen student's when filtering by student. */
+  students: QuizRecordStudent[];
+};
+
+export type QuizRecordStudentOption = {
+  key: string;
+  name: string;
+  guest: boolean;
+  /** For a guest: when they joined the class (a guest is only known inside that class). */
+  joinedAt: string | null;
+};
+
+export type QuizRecordsPage = {
+  page: number;
+  hasMore: boolean;
+  runs: QuizRecord[];
+  /** Page 1 only: what can be filtered by. */
+  spaces?: Array<{ id: string; name: string }>;
+  students?: QuizRecordStudentOption[];
+};
+
+/** One page of quiz records; page 1 also carries the spaces and students to filter by. */
+export function getQuizRecords(options: {
+  spaceId?: string;
+  student?: string;
+  page?: number;
+}): Promise<QuizRecordsPage> {
+  const query = new URLSearchParams();
+  if (options.spaceId) query.set("spaceId", options.spaceId);
+  if (options.student) query.set("student", options.student);
+  if (options.page !== undefined) query.set("page", String(options.page));
+  return request<QuizRecordsPage>(`/quiz-records?${query.toString()}`);
+}
+
 export type RecordingMode = "automatic" | "manual";
 /** The settings a class starts with. */
 export type ClassSettings = {
