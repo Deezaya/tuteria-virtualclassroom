@@ -5,8 +5,6 @@ import { formatDuration } from "./useServerClock";
 const PRESET_SECONDS = [15, 30, 45, 60] as const;
 const CUSTOM_SECONDS = { min: 5, max: 600 };
 const WHOLE_QUIZ_MINUTES = { min: 1, max: 180 };
-/** The student screen for a whole-quiz timer comes in the next step; until then it can't be picked. */
-const WHOLE_QUIZ_AVAILABLE = false;
 
 type Props = {
   questionCount: number;
@@ -68,19 +66,16 @@ export function QuizTimerSetup({ questionCount, disabled, onChange }: Props) {
             <small>A countdown on every question</small>
           </span>
         </label>
-        <label
-          className={`quiz-timer-mode${mode === "whole_quiz" ? " selected" : ""}${WHOLE_QUIZ_AVAILABLE ? "" : " unavailable"}`}
-        >
+        <label className={`quiz-timer-mode${mode === "whole_quiz" ? " selected" : ""}`}>
           <input
             checked={mode === "whole_quiz"}
-            disabled={!WHOLE_QUIZ_AVAILABLE}
             name="quiz-timer-mode"
             onChange={() => setMode("whole_quiz")}
             type="radio"
           />
           <span>
             <strong>Whole quiz</strong>
-            <small>{WHOLE_QUIZ_AVAILABLE ? "One countdown for everything" : "Coming in the next update"}</small>
+            <small>One countdown for everything</small>
           </span>
         </label>
       </div>

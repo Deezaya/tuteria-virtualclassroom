@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import { createPortal } from "react-dom";
 import {
   controlQuiz,
+  finishQuiz,
   getActiveQuiz,
   getQuizResults,
   submitQuizAnswer,
   type ActiveQuizState,
+  type EndedQuizRun,
   type QuizAnsweredMessage,
   type QuizAnswerEvent,
   type PublicQuizRun,
@@ -15,8 +17,11 @@ import {
   type ClassRole,
 } from "../api/client";
 import { PerQuestionQuiz } from "./PerQuestionQuiz";
+import { ClosingNote, QuizResult } from "./QuizResult";
 import { QuizTimerSetup } from "./QuizTimerSetup";
+import { TutorResultsTable } from "./TutorResultsTable";
 import { formatDuration, useServerClock } from "./useServerClock";
+import { WholeQuiz } from "./WholeQuiz";
 
 type Props = {
   sessionId: string;
@@ -81,12 +86,37 @@ function withAnswer(results: QuizRunResults, answer: QuizAnswerEvent): QuizRunRe
 
 /** After a deadline passes, ask the server a moment later so it has moved on too. */
 const AFTER_DEADLINE_MS = 300;
+/** The server still accepts answers this long after a deadline (slow connections). */
+const ANSWER_GRACE_MS = 2_000;
+
+function readSessionValue(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionValue(key: string, value: string) {
+  try {
+    window.sessionStorage.setItem(key, value);
+  } catch {
+    // Storage can be blocked; the result then just shows again after a refresh.
+  }
+}
 
 export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }: Props) {
   const [run, setRun] = useState<PublicQuizRun | null>(null);
+  /** The quiz that ended most recently, whose results stay on screen until closed. */
+  const [lastRun, setLastRun] = useState<EndedQuizRun | null>(null);
+  // Remembered for this tab, so a refresh does not bring a closed result back.
+  const closedKey = `tuteria-quiz-result-closed:${sessionId}`;
+  const [closedRunId, setClosedRunId] = useState<string | null>(() => readSessionValue(closedKey));
   const [results, setResults] = useState<QuizRunResults | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  // Requests on their way (a whole-quiz student can save several picks in a row).
+  const [pending, setPending] = useState(0);
+  const busy = pending > 0;
   const [error, setError] = useState("");
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [timerSettings, setTimerSettings] = useState<QuizTimerSettings | null>({ mode: "none" });
@@ -104,11 +134,33 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
     generationRef.current += 1;
   }, [isHost, sessionId]);
 
+  /** Hide an ended quiz's result, for the rest of this tab's visit. */
+  const closeResult = useCallback((runId: string) => {
+    setClosedRunId(runId);
+    writeSessionValue(closedKey, runId);
+  }, [closedKey]);
+
+  const runRef = useRef(run);
+  runRef.current = run;
+
   /** Show a reply from the server: the quiz as this person sees it, and the server's clock. */
   const applyState = useCallback((state: ActiveQuizState) => {
     sync(state.serverNow, Date.now());
+    // The quiz just ended and this student was already looking at their mark (they finished or
+    // handed in earlier): nothing new to read, so close it straight away.
+    const previous = runRef.current;
+    if (
+      !state.run
+      && state.lastRun
+      && previous?.id === state.lastRun.id
+      && previous.finished
+      && previous.myResult
+    ) {
+      closeResult(state.lastRun.id);
+    }
     setRun(state.run);
-  }, [sync]);
+    setLastRun(state.lastRun);
+  }, [closeResult, sync]);
 
   const loadOnce = useCallback(async () => {
     const generation = generationRef.current;
@@ -116,8 +168,10 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
       const current = await getActiveQuiz(sessionId);
       if (generation !== generationRef.current) return;
       applyState(current);
-      if (isHost && current.run) {
-        const hostResults = await getQuizResults(sessionId, current.run.id);
+      // The tutor's table: for the running quiz, or the one that just ended.
+      const resultsRunId = current.run?.id ?? current.lastRun?.id;
+      if (isHost && resultsRunId) {
+        const hostResults = await getQuizResults(sessionId, resultsRunId);
         if (generation !== generationRef.current) return;
         // Picks that arrived while this was loading may be missing from it: add them again (adding a
         // pick twice changes nothing).
@@ -192,10 +246,14 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
   }, [answered, isHost, refresh]);
 
   // Per-question timer: when this student's question closes, or the "Time is up" pause ends, ask the
-  // server what comes next.
+  // server what comes next. Whole quiz: when time is up (after the server's grace for late answers),
+  // ask again so the mark and the tutor's final table appear.
   const position = run?.timer.mode === "per_question" ? run.position : null;
+  const wholeQuizEnd = run?.status === "active" && run.timer.mode === "whole_quiz" && run.timer.deadline !== null
+    ? run.timer.deadline + ANSWER_GRACE_MS
+    : null;
   const nextChangeAt = !position || position.kind === "finished"
-    ? null
+    ? wholeQuizEnd
     : position.kind === "time-up"
       ? position.nextStartsAt
       : position.kind === "to-open"
@@ -216,7 +274,7 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
 
   async function control(action: QuizControlAction, timer?: QuizTimerSettings) {
     if (!run) return;
-    setBusy(true);
+    setPending((count) => count + 1);
     setError("");
     try {
       await controlQuiz(sessionId, run.id, action, timer);
@@ -224,32 +282,61 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not update the quiz.");
     } finally {
-      setBusy(false);
+      setPending((count) => count - 1);
     }
   }
 
-  /** One request: the reply already holds what comes next (for a timed student, the next question). */
-  async function submitAnswer(optionIndex: number, questionIndex = run?.currentQuestion ?? 0) {
-    if (!run || run.status !== "active") return;
-    const runId = run.id;
-    setBusy(true);
+  /**
+   * A student's request whose reply already holds what they see next: one request per action.
+   * If it is refused (for example time was up), ask where the quiz is now, and say why.
+   */
+  async function studentAction(send: () => Promise<{ state: ActiveQuizState }>, fallbackError: string) {
+    setPending((count) => count + 1);
     setError("");
     await exclusive(async () => {
       try {
-        const result = await submitQuizAnswer(sessionId, runId, questionIndex, optionIndex);
-        applyState(result.state);
+        applyState((await send()).state);
       } catch (cause) {
-        // Refused (for example time was up): show where the quiz is now, and say why.
-        const failure = cause instanceof Error ? cause.message : "Could not submit your answer.";
+        const failure = cause instanceof Error ? cause.message : fallbackError;
         await loadOnceRef.current();
         setError(failure);
       }
     });
-    setBusy(false);
+    setPending((count) => count - 1);
+  }
+
+  /** For a timed student the reply carries the next question, its clock already running. */
+  function submitAnswer(optionIndex: number, questionIndex = run?.currentQuestion ?? 0) {
+    if (!run || run.status !== "active") return;
+    const runId = run.id;
+    void studentAction(
+      () => submitQuizAnswer(sessionId, runId, questionIndex, optionIndex),
+      "Could not submit your answer.",
+    );
+  }
+
+  /** Whole quiz: hand in early. The reply carries the student's mark. */
+  function finish() {
+    if (!run || run.status !== "active") return;
+    const runId = run.id;
+    void studentAction(() => finishQuiz(sessionId, runId), "Could not hand in the quiz.");
   }
 
   if (loading || typeof document === "undefined") return null;
   if (!run) {
+    if (lastRun && lastRun.id !== closedRunId) {
+      return createPortal(
+        <EndedRunView
+          canAnswer={canAnswer}
+          isHost={isHost}
+          key={lastRun.id}
+          lastRun={lastRun}
+          onClose={() => closeResult(lastRun.id)}
+          results={results && results.id === lastRun.id ? results : null}
+        />,
+        document.body,
+      );
+    }
     return error
       ? createPortal(<p className="quiz-run-load-error" role="alert">{error}</p>, document.body)
       : null;
@@ -262,10 +349,12 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
       : null;
   const eyebrow = run.status === "ready"
     ? "READY TO START"
-    : run.timer.mode === "per_question" && canAnswer
-      ? position && position.kind !== "finished"
+    : canAnswer && run.finished
+      ? "FINISHED"
+      : run.timer.mode === "per_question" && canAnswer && position && position.kind !== "finished"
         ? `QUESTION ${position.questionIndex + 1} OF ${run.questionCount}`
-        : "FINISHED"
+      : run.timer.mode === "whole_quiz" && canAnswer
+        ? `WHOLE QUIZ · ${run.questionCount} QUESTIONS`
       : run.timer.mode !== "none"
         ? `TIMED QUIZ · ${run.questionCount} QUESTIONS`
         : `QUESTION ${run.currentQuestion + 1} OF ${run.questionCount}`;
@@ -315,7 +404,8 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
             isHost={isHost}
             now={now}
             onEnd={() => void control("end")}
-            onSubmit={(questionIndex, optionIndex) => void submitAnswer(optionIndex, questionIndex)}
+            onFinish={finish}
+            onSubmit={(questionIndex, optionIndex) => submitAnswer(optionIndex, questionIndex)}
             results={results}
             run={run}
             timerLabel={timerLabel}
@@ -331,7 +421,7 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
             run={run}
             selectedAnswers={selectedAnswers}
             setSelectedAnswers={setSelectedAnswers}
-            submitAnswer={(optionIndex) => void submitAnswer(optionIndex)}
+            submitAnswer={(optionIndex) => submitAnswer(optionIndex)}
           />
         )}
       </section>
@@ -351,6 +441,7 @@ function TimedRunView({
   results,
   timerLabel,
   onSubmit,
+  onFinish,
   onEnd,
 }: {
   run: PublicQuizRun;
@@ -362,10 +453,16 @@ function TimedRunView({
   results: QuizRunResults | null;
   timerLabel: string | null;
   onSubmit(questionIndex: number, optionIndex: number): void;
+  onFinish(): void;
   onEnd(): void;
 }) {
-  if (canAnswer && run.timer.mode === "per_question") {
-    return <PerQuestionQuiz busy={busy} now={now} onSubmit={onSubmit} run={run} />;
+  if (canAnswer) {
+    // Done (finished, handed in, or time is up): their own mark, which only they receive.
+    if (run.finished && run.myResult) return <QuizResult result={run.myResult} />;
+    if (run.timer.mode === "per_question") {
+      return <PerQuestionQuiz busy={busy} now={now} onSubmit={onSubmit} run={run} />;
+    }
+    return <WholeQuiz now={now} onAnswer={onSubmit} onFinish={onFinish} run={run} saving={busy} />;
   }
   if (!isHost) {
     return (
@@ -377,17 +474,98 @@ function TimedRunView({
   return (
     <div className="quiz-host-controls">
       <p className="quiz-timed-host-note">
-        <strong>{timerLabel}.</strong> Each student goes at their own pace on the clock, and the quiz ends by
-        itself when time is up. Marks show when students finish.
+        <strong>{timerLabel}.</strong>{" "}
+        {run.timer.mode === "per_question"
+          ? "Each student goes at their own pace on the clock."
+          : "Students move between questions and can change answers until time is up."}{" "}
+        The quiz ends by itself when time is up. Each student sees their own mark when they finish.
       </p>
       <div className="quiz-control-actions">
         <button className="quiz-end-button" disabled={busy} onClick={onEnd} type="button">
           End quiz now
         </button>
       </div>
+      <TutorResultsTable results={results} />
       <LiveResults results={results} />
     </div>
   );
+}
+
+/** After a quiz ends: each student's own mark, or the tutor's table, until closed. */
+function EndedRunView({
+  lastRun,
+  results,
+  canAnswer,
+  isHost,
+  onClose,
+}: {
+  lastRun: EndedQuizRun;
+  results: QuizRunResults | null;
+  canAnswer: boolean;
+  isHost: boolean;
+  onClose(): void;
+}) {
+  // Students and observers: the result closes by itself, so it does not stay over the class.
+  // The tutor keeps the scores table until they close it.
+  const closingIn = useAutoClose(isHost ? null : AUTO_CLOSE_SECONDS, onClose);
+  return (
+    <div className="quiz-run-backdrop">
+      <section aria-label={`Quiz ended: ${lastRun.title}`} aria-modal="true" className="quiz-run-panel" role="dialog">
+        <header className="quiz-run-header">
+          <div>
+            <span className="quiz-run-eyebrow">QUIZ ENDED</span>
+            <h2>{lastRun.title}</h2>
+          </div>
+        </header>
+        {canAnswer && lastRun.myResult ? (
+          <QuizResult closingIn={closingIn ?? undefined} onClose={onClose} result={lastRun.myResult} />
+        ) : (
+          <div className="quiz-host-controls">
+            {isHost ? (
+              <>
+                <TutorResultsTable results={results} />
+                <LiveResults results={results} title="Answers" />
+              </>
+            ) : (
+              <p className="quiz-observer-note">This quiz has ended.</p>
+            )}
+            <div className="quiz-control-actions">
+              {closingIn !== null && <ClosingNote seconds={closingIn} />}
+              <button className="quiz-primary-button" onClick={onClose} type="button">Close</button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** How long an ended quiz's result stays on a student's screen. */
+const AUTO_CLOSE_SECONDS = 10;
+
+/**
+ * Counts down from `seconds` once a second, then calls `onClose`. Returns the seconds left, or null
+ * when `seconds` is null (no countdown). Runs on this device's clock: no request.
+ */
+function useAutoClose(seconds: number | null, onClose: () => void): number | null {
+  const [left, setLeft] = useState(seconds);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    if (seconds === null) return;
+    const closesAt = Date.now() + seconds * 1_000;
+    const timer = window.setInterval(() => {
+      const remaining = Math.ceil((closesAt - Date.now()) / 1_000);
+      if (remaining <= 0) {
+        window.clearInterval(timer);
+        onCloseRef.current();
+        return;
+      }
+      setLeft(remaining);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [seconds]);
+  return seconds === null ? null : left;
 }
 
 /** The quiz without a timer, as before: the tutor moves everyone from question to question. */
@@ -514,6 +692,7 @@ function UntimedRunView({
               End quiz
             </button>
           </div>
+          <TutorResultsTable results={results} />
           <LiveResults results={results} />
         </div>
       )}
@@ -521,10 +700,10 @@ function UntimedRunView({
   );
 }
 
-function LiveResults({ results }: { results: QuizRunResults | null }) {
+function LiveResults({ results, title = "Live results" }: { results: QuizRunResults | null; title?: string }) {
   return (
     <div className="quiz-live-results">
-      <h3>Live results</h3>
+      <h3>{title}</h3>
       {results?.questions.map((question, questionIndex) => (
         <section className="quiz-result-question" key={questionIndex}>
           <strong>

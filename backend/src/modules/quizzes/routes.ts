@@ -321,10 +321,15 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
       try {
         const context = await loadQuizContext(request, params.data.sessionId, { runId: params.data.runId });
         if (!context.participant) return reply.code(401).send({ message: "Admitted participant required." });
-        const run = await finishQuizRun({ participant: context.participant, run: context.run });
+        // One request: the reply carries the student's mark. 2 trips: loading, then saving.
+        const finished = await finishQuizRun({
+          participant: context.participant,
+          run: context.run,
+          progress: context.progress,
+        });
         // Only the tutor's results change (a hand-in has no pick: tutors ask for their results again).
-        emitSessionEvent(params.data.sessionId, { type: "quiz-answered", runId: run.id, answer: null });
-        return { finished: true };
+        emitSessionEvent(params.data.sessionId, { type: "quiz-answered", runId: finished.id, answer: null });
+        return { finished: true, state: finished.state };
       } catch (error) {
         return serviceError(reply, error);
       }

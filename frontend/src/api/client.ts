@@ -1097,6 +1097,17 @@ export function submitQuizAnswer(
   );
 }
 
+/** Whole-quiz timer: hand in early. One request; the reply carries the student's mark. */
+export function finishQuiz(
+  sessionId: string,
+  runId: string,
+): Promise<{ finished: true; state: ActiveQuizState }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/finish`,
+    { method: "POST" },
+  );
+}
+
 export function getQuizResults(
   sessionId: string,
   runId: string,

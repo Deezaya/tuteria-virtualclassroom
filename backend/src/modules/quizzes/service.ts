@@ -463,10 +463,6 @@ function progressFor(rows: ProgressRows, runId: string): StudentProgress {
   };
 }
 
-async function loadOwnProgress(runId: string, participantId: string): Promise<StudentProgress> {
-  return progressFor(await loadProgressRows(participantId, { id: runId }), runId);
-}
-
 /** The quiz run a request is about: a given one, or whichever is live in the class. */
 export type QuizRunTarget = { runId: string } | "live";
 
@@ -626,12 +622,28 @@ export async function getPublicQuizState(
   }
 
   if (!run || run.status === "ended") {
-    const last = run ?? await prisma.quizRun.findFirst({
-      where: { sessionId, status: "ended", endedAt: { gte: new Date(now - RECENT_RESULT_MS) } },
-      orderBy: [{ endedAt: "desc" }, { id: "desc" }],
-      select: runSelect,
-    });
-    const lastRun = last ? await describeEndedRun(last, participant, now) : null;
+    // The quiz that just ended was loaded with its progress already. Otherwise find the latest
+    // recently ended quiz and this student's progress in it side by side: 1 trip.
+    let last = run;
+    let progress = run ? context.progress : NO_PROGRESS;
+    if (!last) {
+      const recentlyEnded = {
+        sessionId,
+        status: "ended",
+        endedAt: { gte: new Date(now - RECENT_RESULT_MS) },
+      } satisfies Prisma.QuizRunWhereInput;
+      const [found, rows] = await Promise.all([
+        prisma.quizRun.findFirst({
+          where: recentlyEnded,
+          orderBy: [{ endedAt: "desc" }, { id: "desc" }],
+          select: runSelect,
+        }),
+        isAnsweringRole(participant.classRole) ? loadProgressRows(participant.id, recentlyEnded) : null,
+      ]);
+      last = found;
+      progress = found && rows ? progressFor(rows, found.id) : NO_PROGRESS;
+    }
+    const lastRun = last ? describeEndedRun(last, participant, progress, now) : null;
     return { serverNow: Date.now(), autoEnded, runId: run?.id ?? null, run: null, lastRun };
   }
 
@@ -740,13 +752,16 @@ async function describeLiveRun(
   };
 }
 
-async function describeEndedRun(run: RunRow, participant: { id: string; classRole: string }, now: number) {
+function describeEndedRun(
+  run: RunRow,
+  participant: { id: string; classRole: string },
+  progress: StudentProgress,
+  now: number,
+) {
   const questions = readSnapshot(run.questionsSnapshot);
-  let myResult = null;
-  if (isAnsweringRole(participant.classRole)) {
-    const own = await loadOwnProgress(run.id, participant.id);
-    myResult = markFrom(evaluateStudent(run, questions.length, own, now).outcomes, questions);
-  }
+  const myResult = isAnsweringRole(participant.classRole)
+    ? markFrom(evaluateStudent(run, questions.length, progress, now).outcomes, questions)
+    : null;
   return {
     id: run.id,
     title: run.title,
@@ -911,12 +926,13 @@ export async function submitQuizAnswer(input: {
 }
 
 /**
- * A student hands in a whole-quiz early: their answers lock and they see their mark.
- * Database trips, after `loadQuizContext` (1 trip): saving (1 trip).
+ * A student hands in a whole-quiz early: their answers lock, and the reply carries their mark, so
+ * handing in is one request. Database trips, after `loadQuizContext` (1 trip): saving (1 trip).
  */
 export async function finishQuizRun(input: {
-  participant: { id: string; classRole: string };
+  participant: QuizAsker;
   run: RunRow | null;
+  progress: StudentProgress;
 }) {
   if (!isAnsweringRole(input.participant.classRole)) {
     throw new QuizServiceError(403, "Only students and guests can hand in this quiz.");
@@ -925,11 +941,15 @@ export async function finishQuizRun(input: {
   if (!run || run.status !== "active" || run.timerMode !== "whole_quiz") {
     throw new QuizServiceError(409, "This quiz is no longer open.");
   }
+  const finishedAt = input.progress.finishedAt ?? new Date();
   await prisma.quizRunFinish.createMany({
-    data: [{ runId: run.id, participantId: input.participant.id, finishedAt: new Date() }],
+    data: [{ runId: run.id, participantId: input.participant.id, finishedAt }],
     skipDuplicates: true,
   });
-  return { id: run.id };
+  return {
+    id: run.id,
+    state: await liveState(run, input.participant, { ...input.progress, finishedAt }, Date.now()),
+  };
 }
 
 /** Everything the tutor sees about a run: each question's answers, and each student's mark. */
