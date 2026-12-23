@@ -110,6 +110,7 @@ import {
   getSessionEventsUrl,
   getJoinEventsTicket,
   getSessionEventsTicket,
+  readQuizAnsweredMessage,
   getSessionAttendance,
   getSessions,
   getSpaces,
@@ -150,6 +151,7 @@ import {
   type BreakoutRoom,
   type SessionTimer,
   type SessionTimerSnapshot,
+  type QuizAnsweredMessage,
 } from "./api/client";
 import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
 import { QuizLibrary } from "./quizzes/QuizLibrary";
@@ -1945,6 +1947,9 @@ function RoomTestControls({
   const serverClockOffsetRef = useRef(0);
   const [localNow, setLocalNow] = useState(() => Date.now());
   const [quizRefreshVersion, setQuizRefreshVersion] = useState(0);
+  // Students' answers (tutors and admins only receive these), numbered, for the live results. A short
+  // list, so answers arriving together are all kept until the quiz panel has handled them.
+  const [quizAnswered, setQuizAnswered] = useState<Array<{ sequence: number; message: QuizAnsweredMessage }>>([]);
   const [browserRefreshVersion, setBrowserRefreshVersion] = useState(0);
   const { status: remoteBrowser, reload: reloadRemoteBrowser } = useRemoteBrowser(sessionId, browserRefreshVersion);
   const [timerToast, setTimerToast] = useState("");
@@ -2233,6 +2238,22 @@ function RoomTestControls({
         });
         events.addEventListener("quiz-changed", () => {
           if (active) setQuizRefreshVersion((version) => version + 1);
+        });
+        events.addEventListener("quiz-answered", (event) => {
+          if (!active) return;
+          let message: QuizAnsweredMessage | null = null;
+          try {
+            message = readQuizAnsweredMessage(JSON.parse((event as MessageEvent<string>).data));
+          } catch {
+            message = null;
+          }
+          if (message) {
+            const received = message;
+            setQuizAnswered((current) => [
+              ...current.slice(-199),
+              { sequence: (current[current.length - 1]?.sequence ?? 0) + 1, message: received },
+            ]);
+          }
         });
         events.addEventListener("breakouts-changed", () => {
           if (active) requestBreakoutRefresh();
@@ -5477,6 +5498,7 @@ function RoomTestControls({
         )}
 
         <QuizRunPanel
+          answered={quizAnswered}
           classRole={classRole}
           refreshVersion={quizRefreshVersion}
           sessionId={sessionId}

@@ -11,7 +11,7 @@ import {
   createSpaceQuiz,
   deleteSpaceQuiz,
   duplicateSpaceQuiz,
-  findQuizParticipant,
+  loadQuizContext,
   finishQuizRun,
   getPublicQuizState,
   getQuizResults,
@@ -241,17 +241,18 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const params = sessionParams.safeParse(request.params);
       if (!params.success) return invalid(reply);
-      let participant;
       try {
-        participant = await findQuizParticipant(request, params.data.sessionId);
+        // 1 trip: who is asking, the live quiz and their own progress, side by side.
+        const context = await loadQuizContext(request, params.data.sessionId, "live");
+        if (!context.participant) return reply.code(401).send({ message: "Admitted participant required." });
+        // +1 trip only when a timed student's next question is due (it is sent and its clock starts).
+        const state = await getPublicQuizState(params.data.sessionId, context.participant, context);
+        // The quiz's time just ran out: tell everyone, so every screen shows the results.
+        if (state.autoEnded && state.runId) broadcastQuizChanged(params.data.sessionId, state.runId, request.log);
+        return state;
       } catch (error) {
         return serviceError(reply, error);
       }
-      if (!participant) return reply.code(401).send({ message: "Admitted participant required." });
-      const state = await getPublicQuizState(params.data.sessionId, participant);
-      // The quiz's time just ran out: tell everyone, so every screen shows the results.
-      if (state.autoEnded && state.runId) broadcastQuizChanged(params.data.sessionId, state.runId, request.log);
-      return state;
     },
   );
 
@@ -277,32 +278,35 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  // One request per answer: the reply carries what the student sees next (with a per-question timer,
+  // the next question, its clock already running). 2 database trips: loading, then saving.
   app.post(
     "/sessions/:sessionId/quizzes/:runId/answers",
     async (request, reply) => {
+      // Timed answers are judged by when they arrived, before any (possibly slow) database work.
+      const receivedAt = Date.now();
       const params = sessionRunParams.safeParse(request.params);
       const body = answerSchema.safeParse(request.body);
       if (!params.success || !body.success) return invalid(reply);
-      let participant;
       try {
-        participant = await findQuizParticipant(request, params.data.sessionId);
-      } catch (error) {
-        return serviceError(reply, error);
-      }
-      if (!participant) return reply.code(401).send({ message: "Admitted participant required." });
-      try {
-        const answer = await submitQuizAnswer({
-          sessionId: params.data.sessionId,
-          runId: params.data.runId,
+        const context = await loadQuizContext(request, params.data.sessionId, { runId: params.data.runId });
+        if (!context.participant) return reply.code(401).send({ message: "Admitted participant required." });
+        const result = await submitQuizAnswer({
+          participant: context.participant,
+          run: context.run,
+          progress: context.progress,
           questionIndex: body.data.questionIndex,
           selectedOptionIndex: body.data.selectedOptionIndex,
-          participant,
+          receivedAt,
         });
+        // The pick goes straight to tutors' live results (the event stream sends it to tutors and
+        // admins only), so they see it at once without asking the server.
         emitSessionEvent(params.data.sessionId, {
-          type: "quiz-changed",
+          type: "quiz-answered",
           runId: params.data.runId,
+          answer: result.tutorEvent,
         });
-        return reply.code(201).send({ answer });
+        return reply.code(201).send(result.reply);
       } catch (error) {
         return serviceError(reply, error);
       }
@@ -314,21 +318,12 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
     async (request, reply) => {
       const params = sessionRunParams.safeParse(request.params);
       if (!params.success) return invalid(reply);
-      let participant;
       try {
-        participant = await findQuizParticipant(request, params.data.sessionId);
-      } catch (error) {
-        return serviceError(reply, error);
-      }
-      if (!participant) return reply.code(401).send({ message: "Admitted participant required." });
-      try {
-        const run = await finishQuizRun({
-          sessionId: params.data.sessionId,
-          runId: params.data.runId,
-          participant,
-        });
-        // Only the tutor's results change, so the class event stream is enough.
-        emitSessionEvent(params.data.sessionId, { type: "quiz-changed", runId: run.id });
+        const context = await loadQuizContext(request, params.data.sessionId, { runId: params.data.runId });
+        if (!context.participant) return reply.code(401).send({ message: "Admitted participant required." });
+        const run = await finishQuizRun({ participant: context.participant, run: context.run });
+        // Only the tutor's results change (a hand-in has no pick: tutors ask for their results again).
+        emitSessionEvent(params.data.sessionId, { type: "quiz-answered", runId: run.id, answer: null });
         return { finished: true };
       } catch (error) {
         return serviceError(reply, error);

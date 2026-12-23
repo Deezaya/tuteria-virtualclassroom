@@ -167,6 +167,7 @@ model Participant {
   chatMessages ChatMessage[]
   quizAnswers  QuizAnswer[]
   quizFinishes QuizRunFinish[]
+  quizQuestionOpens QuizQuestionOpen[]
   quizRunsLaunched QuizRun[] @relation("QuizRunLauncher")
   eventStreamTickets EventStreamTicket[]
 
@@ -291,6 +292,7 @@ model QuizRun {
   launchedBy        Participant?  @relation("QuizRunLauncher", fields: [launchedById], references: [id], onDelete: SetNull)
   answers           QuizAnswer[]
   finishes          QuizRunFinish[]
+  questionOpens     QuizQuestionOpen[]
 
   @@index([sessionId, status, createdAt])
   @@map("quiz_runs")
@@ -306,6 +308,20 @@ model QuizRunFinish {
 
   @@id([runId, participantId])
   @@map("quiz_run_finishes")
+}
+
+// Per-question timer: when the server first sent a question to a student. Their time for that
+// question runs from here, so a slow connection does not eat into it.
+model QuizQuestionOpen {
+  runId         String      @db.Uuid
+  run           QuizRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  participantId String      @db.Uuid
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  questionIndex Int
+  openedAt      DateTime
+
+  @@id([runId, participantId, questionIndex])
+  @@map("quiz_question_opens")
 }
 
 model QuizAnswer {

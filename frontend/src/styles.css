@@ -7064,7 +7064,272 @@ label.quiz-run-option {
   padding-left: 18px;
 }
 
+/* ---- Quiz timer: the tutor's setup before starting ---- */
+
+.quiz-timer-setup {
+  display: grid;
+  width: 100%;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.quiz-timer-setup legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: #263650;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.quiz-timer-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quiz-timer-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e0e6ef;
+  border-radius: 10px;
+  background: #fff;
+  color: #33435c;
+  cursor: pointer;
+}
+
+.quiz-timer-mode.selected {
+  border-color: #0b5be0;
+  background: #f2f7ff;
+}
+
+.quiz-timer-mode.unavailable {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.quiz-timer-mode input {
+  margin-top: 2px;
+  accent-color: #0b5be0;
+}
+
+.quiz-timer-mode span {
+  display: grid;
+  gap: 2px;
+}
+
+.quiz-timer-mode strong {
+  font-size: 12px;
+}
+
+.quiz-timer-mode small {
+  color: #78869c;
+  font-size: 10px;
+}
+
+.quiz-timer-options {
+  display: grid;
+  gap: 8px;
+}
+
+.quiz-timer-options-label {
+  color: #53627a;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.quiz-timer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quiz-timer-chips button {
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid #dfe6f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #33435c;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.quiz-timer-chips button.selected {
+  border-color: #0b5be0;
+  background: #0b5be0;
+  color: #fff;
+}
+
+.quiz-timer-field {
+  display: grid;
+  max-width: 260px;
+  gap: 5px;
+  color: #53627a;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.quiz-timer-field input {
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 1px solid #dce4ef;
+  border-radius: 8px;
+  color: #253650;
+  font: inherit;
+  font-size: 12px;
+}
+
+.quiz-timer-summary {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f8fc;
+  color: #53627a;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.quiz-timer-summary p {
+  margin: 0;
+}
+
+.quiz-timer-summary strong {
+  color: #263650;
+}
+
+.quiz-timer-summary .quiz-timer-invalid {
+  color: #a3202a;
+}
+
+.quiz-timed-host-note {
+  margin: 0;
+  color: #53627a;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* ---- Quiz timer: a student on a per-question timer ---- */
+
+.quiz-pq-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.quiz-pq-timer {
+  flex: 0 0 auto;
+  min-width: 64px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #2857a1;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  text-align: center;
+}
+
+.quiz-pq-timer.urgent {
+  background: #fff1e6;
+  color: #c2410c;
+}
+
+.quiz-pq-timer.up {
+  background: #fde7e9;
+  color: #a3202a;
+}
+
+.quiz-pq-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-pq-dot {
+  width: 10px;
+  height: 10px;
+  border: 1px solid #cfd8e5;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.quiz-pq-dot.current {
+  border-color: #0b5be0;
+  box-shadow: 0 0 0 3px #d6e4ff;
+}
+
+.quiz-pq-dot.answered {
+  border-color: #0b5be0;
+  background: #0b5be0;
+}
+
+.quiz-pq-dot.missed {
+  border-color: #ea8a3c;
+  background: #ea8a3c;
+}
+
+.quiz-pq-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e9eef5;
+}
+
+.quiz-pq-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #0b5be0;
+  transition: width 0.25s linear;
+}
+
+.quiz-pq-bar span.urgent {
+  background: #ea8a3c;
+}
+
+.quiz-pq-note {
+  margin: 0;
+  color: #78869c;
+  font-size: 11px;
+}
+
+.quiz-pq-timeup {
+  padding: 10px 12px;
+  border: 1px solid #f6c89f;
+  border-radius: 10px;
+  background: #fff4ea;
+  color: #9a3d0a;
+  font-size: 12px;
+}
+
+.quiz-pq-timeup p {
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+
+.quiz-pq-score {
+  margin: 0;
+  color: #263650;
+  font-size: 14px;
+}
+
 @media (max-width: 767px), (pointer: coarse) {
+  .quiz-timer-modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .quiz-run-backdrop {
     padding: max(6px, env(safe-area-inset-top)) 6px max(6px, env(safe-area-inset-bottom));
   }

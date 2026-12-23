@@ -7,10 +7,30 @@ export type SessionTimer = {
   endsAt: string | null;
   label: string;
 };
+/** One student's answer, as the tutor's live results show it. */
+export type QuizAnswerEvent = {
+  participantId: string;
+  displayName: string;
+  questionIndex: number;
+  selectedOptionIndex: number;
+  isCorrect: boolean;
+  submittedAt: string;
+};
+
+/** Events that must reach tutors and admins only, never students, guests or observers. */
+export function isTutorOnlyEvent(event: SessionEvent): boolean {
+  return event.type === "quiz-answered";
+}
+
 export type SessionEvent =
   | { type: "session-ended" }
   | { type: "timer-changed"; timer: SessionTimer | null; serverNow: string }
   | { type: "quiz-changed"; runId: string }
+  /**
+   * A student answered (with what they picked) or handed in (`answer` null). Holds other students'
+   * answers, so it is sent to tutors and admins only: see `isTutorOnlyEvent`.
+   */
+  | { type: "quiz-answered"; runId: string; answer: QuizAnswerEvent | null }
   | { type: "breakouts-changed" }
   | { type: "browser-changed" }
   | { type: "announcement"; tutorName: string; text: string };

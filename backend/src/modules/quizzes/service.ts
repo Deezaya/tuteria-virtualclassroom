@@ -8,12 +8,13 @@ import {
   perQuestionProgress,
   TIME_UP_PAUSE_MS,
   wholeQuizDeadline,
+  type OpenTime,
   type PerQuestionPosition,
   type TimedRun,
 } from "./timing.js";
+import type { QuizAnswerEvent } from "../join/events.js";
 import {
   getGuestTokenPayload,
-  getOptionalUser,
   getParticipantId,
 } from "../join/service.js";
 
@@ -367,8 +368,7 @@ async function settleRun(run: RunRow, questionCount: number, now: number): Promi
 function evaluateStudent(
   run: RunRow,
   questionCount: number,
-  answers: readonly AnswerRow[],
-  finishedAt: Date | null,
+  { answers, opens, finishedAt }: StudentProgress,
   now: number,
 ): { outcomes: QuestionOutcome[]; done: boolean; position: PerQuestionPosition | null } {
   const ended = run.status === "ended";
@@ -387,7 +387,7 @@ function evaluateStudent(
   }
 
   if (run.timerMode === "per_question") {
-    const { position, timedOut } = perQuestionProgress(timedRun(run), questionCount, answers, at);
+    const { position, timedOut } = perQuestionProgress(timedRun(run), questionCount, answers, opens, at);
     const done = ended || position.kind === "finished";
     const outcomes = range.map((index): QuestionOutcome =>
       answeredOutcome(index) ?? (timedOut.has(index) ? "timed-out" : done ? "not-answered" : "pending"));
@@ -420,18 +420,183 @@ function markFrom(outcomes: readonly QuestionOutcome[], questions: readonly Quiz
   };
 }
 
-async function loadOwnProgress(runId: string, participantId: string) {
-  const [answers, finish] = await Promise.all([
+/** One student's answers, when each question was sent to them, and when they handed in (if early). */
+type StudentProgress = {
+  answers: AnswerRow[];
+  opens: OpenTime[];
+  finishedAt: Date | null;
+};
+
+const NO_PROGRESS: StudentProgress = { answers: [], opens: [], finishedAt: null };
+
+/** A student's progress rows, possibly for more than one run; see `progressFor`. */
+type ProgressRows = {
+  answers: Array<AnswerRow & { runId: string }>;
+  opens: Array<OpenTime & { runId: string }>;
+  finishes: Array<{ runId: string; finishedAt: Date }>;
+};
+
+/** One database trip: the three small lookups run side by side. */
+async function loadProgressRows(participantId: string, run: Prisma.QuizRunWhereInput): Promise<ProgressRows> {
+  const [answers, opens, finishes] = await Promise.all([
     prisma.quizAnswer.findMany({
-      where: { runId, participantId },
-      select: { questionIndex: true, selectedOptionIndex: true, isCorrect: true, submittedAt: true },
+      where: { participantId, run },
+      select: { runId: true, questionIndex: true, selectedOptionIndex: true, isCorrect: true, submittedAt: true },
     }),
-    prisma.quizRunFinish.findUnique({
-      where: { runId_participantId: { runId, participantId } },
-      select: { finishedAt: true },
+    prisma.quizQuestionOpen.findMany({
+      where: { participantId, run },
+      select: { runId: true, questionIndex: true, openedAt: true },
+    }),
+    prisma.quizRunFinish.findMany({
+      where: { participantId, run },
+      select: { runId: true, finishedAt: true },
     }),
   ]);
-  return { answers, finishedAt: finish?.finishedAt ?? null };
+  return { answers, opens, finishes };
+}
+
+function progressFor(rows: ProgressRows, runId: string): StudentProgress {
+  return {
+    answers: rows.answers.filter((answer) => answer.runId === runId),
+    opens: rows.opens.filter((open) => open.runId === runId),
+    finishedAt: rows.finishes.find((finish) => finish.runId === runId)?.finishedAt ?? null,
+  };
+}
+
+async function loadOwnProgress(runId: string, participantId: string): Promise<StudentProgress> {
+  return progressFor(await loadProgressRows(participantId, { id: runId }), runId);
+}
+
+/** The quiz run a request is about: a given one, or whichever is live in the class. */
+export type QuizRunTarget = { runId: string } | "live";
+
+/** The person asking, with the name the tutor's results show for them. */
+export type QuizAsker = { id: string; classRole: string; displayName: string };
+
+export type QuizContext = {
+  participant: QuizAsker | null;
+  run: RunRow | null;
+  /** The participant's own progress in `run` (empty for tutors and observers). */
+  progress: StudentProgress;
+};
+
+const participantSelect = {
+  id: true,
+  classRole: true,
+  displayName: true,
+  user: { select: { name: true } },
+} satisfies Prisma.ParticipantSelect;
+
+/** How a person is named in quiz results. */
+function participantName(person: { displayName: string | null; classRole: string; user: { name: string } | null }) {
+  return person.user?.name ?? person.displayName ?? (person.classRole === "guest" ? "Guest" : "Participant");
+}
+
+/**
+ * Who is asking, the quiz run, and their own progress in it, in as few database trips as possible.
+ *
+ * Guests and anyone with a class cookie say who they are without the database, so checking them,
+ * finding the run and loading their progress all happen at once: 1 trip. Someone signed in without
+ * a class cookie must be found in the class first: 2 trips.
+ */
+export async function loadQuizContext(
+  request: FastifyRequest,
+  sessionId: string,
+  target: QuizRunTarget,
+): Promise<QuizContext> {
+  const guestPayload = getGuestTokenPayload(request);
+  if (guestPayload && guestPayload.guestSessionId !== sessionId) {
+    throw new QuizServiceError(403, "Access not available.");
+  }
+  const runFilter: Prisma.QuizRunWhereInput = target === "live"
+    ? { sessionId, status: { in: ["ready", "active"] } }
+    : { id: target.runId, sessionId };
+  const findRun = () => target === "live"
+    ? findActiveQuizRun(sessionId)
+    : prisma.quizRun.findFirst({ where: runFilter, select: runSelect });
+  const withProgress = (
+    found: Prisma.ParticipantGetPayload<{ select: typeof participantSelect }> | null,
+    run: RunRow | null,
+    rows: ProgressRows | null,
+  ): QuizContext => {
+    const participant = found
+      ? { id: found.id, classRole: found.classRole, displayName: participantName(found) }
+      : null;
+    return {
+      participant,
+      run,
+      progress: participant && run && rows && isAnsweringRole(participant.classRole) ? progressFor(rows, run.id) : NO_PROGRESS,
+    };
+  };
+
+  const claimedId = getParticipantId(request);
+  if (claimedId) {
+    const [participant, run, rows] = await Promise.all([
+      prisma.participant.findFirst({
+        where: { id: claimedId, sessionId, status: "admitted" },
+        select: participantSelect,
+      }),
+      findRun(),
+      loadProgressRows(claimedId, runFilter),
+    ]);
+    return withProgress(participant, run, rows);
+  }
+
+  const userId = await verifiedUserId(request);
+  if (!userId) return withProgress(null, null, null);
+  const [participant, run] = await Promise.all([
+    prisma.participant.findFirst({
+      where: { sessionId, userId, status: "admitted" },
+      orderBy: { joinedAt: "desc" },
+      select: participantSelect,
+    }),
+    findRun(),
+  ]);
+  const rows = participant && run && isAnsweringRole(participant.classRole)
+    ? await loadProgressRows(participant.id, { id: run.id })
+    : null;
+  return withProgress(participant, run, rows);
+}
+
+/** The signed-in user's id from their login cookie, without a database trip. */
+async function verifiedUserId(request: FastifyRequest): Promise<string | null> {
+  if (!request.cookies.token) return null;
+  try {
+    await request.jwtVerify();
+  } catch {
+    return null;
+  }
+  return request.user.sub || null;
+}
+
+/**
+ * Per-question timer: if the student's next question is due, send it now and start its clock. Called
+ * just before the answer goes back to the student, so the time it takes to reach them is as short as
+ * possible. Returns the progress with the new question included.
+ */
+async function openDueQuestion(
+  run: RunRow,
+  questionCount: number,
+  participantId: string,
+  progress: StudentProgress,
+): Promise<StudentProgress> {
+  if (run.status !== "active" || run.timerMode !== "per_question") return progress;
+  const now = Date.now();
+  const { position } = perQuestionProgress(timedRun(run), questionCount, progress.answers, progress.opens, now);
+  if (position.kind !== "to-open" || now < position.availableAt) return progress;
+  const openedAt = new Date(now);
+  const created = await prisma.quizQuestionOpen.createMany({
+    data: [{ runId: run.id, participantId, questionIndex: position.questionIndex, openedAt }],
+    skipDuplicates: true,
+  });
+  if (created.count > 0) {
+    return { ...progress, opens: [...progress.opens, { questionIndex: position.questionIndex, openedAt }] };
+  }
+  // Another request from this student sent it a moment ago: use that time.
+  return { ...progress, opens: await prisma.quizQuestionOpen.findMany({
+    where: { runId: run.id, participantId },
+    select: { questionIndex: true, openedAt: true },
+  }) };
 }
 
 export async function findActiveQuizRun(sessionId: string) {
@@ -449,9 +614,10 @@ export async function findActiveQuizRun(sessionId: string) {
 export async function getPublicQuizState(
   sessionId: string,
   participant: { id: string; classRole: string },
+  context: Pick<QuizContext, "run" | "progress">,
 ) {
   const now = Date.now();
-  let run = await findActiveQuizRun(sessionId);
+  let run = context.run;
   let autoEnded = false;
   if (run) {
     const settled = await settleRun(run, readSnapshot(run.questionsSnapshot).length, now);
@@ -465,28 +631,37 @@ export async function getPublicQuizState(
       orderBy: [{ endedAt: "desc" }, { id: "desc" }],
       select: runSelect,
     });
-    return {
-      serverNow: now,
-      autoEnded,
-      runId: run?.id ?? null,
-      run: null,
-      lastRun: last ? await describeEndedRun(last, participant, now) : null,
-    };
+    const lastRun = last ? await describeEndedRun(last, participant, now) : null;
+    return { serverNow: Date.now(), autoEnded, runId: run?.id ?? null, run: null, lastRun };
   }
 
-  return {
-    serverNow: now,
-    autoEnded,
-    runId: run.id,
-    run: await describeLiveRun(run, participant, now),
-    lastRun: null,
-  };
+  return liveState(run, participant, context.progress, now, autoEnded);
 }
 
-async function describeLiveRun(run: RunRow, participant: { id: string; classRole: string }, now: number) {
+/** The reply for someone in a live run. May send a timed student their next question (1 trip). */
+async function liveState(
+  run: RunRow,
+  participant: { id: string; classRole: string },
+  progress: StudentProgress,
+  now: number,
+  autoEnded = false,
+) {
+  const live = await describeLiveRun(run, participant, progress, now);
+  // Stamped as late as possible: the database work above can take seconds on a slow connection,
+  // and screens line their countdowns up with this time.
+  return { serverNow: Date.now(), autoEnded, runId: run.id, run: live, lastRun: null };
+}
+
+async function describeLiveRun(
+  run: RunRow,
+  participant: { id: string; classRole: string },
+  progress: StudentProgress,
+  startedAt: number,
+) {
+  let now = startedAt;
   const questions = readSnapshot(run.questionsSnapshot);
   const answering = isAnsweringRole(participant.classRole);
-  const own = answering ? await loadOwnProgress(run.id, participant.id) : { answers: [], finishedAt: null };
+  let own = answering ? progress : NO_PROGRESS;
   const myAnswers = own.answers.map(({ questionIndex, selectedOptionIndex }) => ({ questionIndex, selectedOptionIndex }));
   const base = {
     id: run.id,
@@ -528,16 +703,24 @@ async function describeLiveRun(run: RunRow, participant: { id: string; classRole
     return { ...base, currentQuestion: 0, question: null, position: null, questions: null, finished: false, myResult: null };
   }
 
-  const evaluation = evaluateStudent(run, questions.length, own.answers, own.finishedAt, now);
+  if (run.timerMode === "per_question") {
+    // The last database step before answering, so the question's clock starts as close as possible
+    // to when the student sees it.
+    own = await openDueQuestion(run, questions.length, participant.id, own);
+    now = Date.now();
+  }
+  const evaluation = evaluateStudent(run, questions.length, own, now);
   const myResult = evaluation.done ? markFrom(evaluation.outcomes, questions) : null;
 
   if (run.timerMode === "per_question") {
     const position = evaluation.position;
     const index = position && position.kind !== "finished" ? position.questionIndex : 0;
+    // A question is shown only once it has been sent, so its clock is running.
+    const showing = position?.kind === "answering" || position?.kind === "time-up";
     return {
       ...base,
       currentQuestion: index,
-      question: position && position.kind !== "finished" ? publicQuestion(index) : null,
+      question: showing ? publicQuestion(index) : null,
       position,
       questions: null,
       finished: evaluation.done,
@@ -562,7 +745,7 @@ async function describeEndedRun(run: RunRow, participant: { id: string; classRol
   let myResult = null;
   if (isAnsweringRole(participant.classRole)) {
     const own = await loadOwnProgress(run.id, participant.id);
-    myResult = markFrom(evaluateStudent(run, questions.length, own.answers, own.finishedAt, now).outcomes, questions);
+    myResult = markFrom(evaluateStudent(run, questions.length, own, now).outcomes, questions);
   }
   return {
     id: run.id,
@@ -574,12 +757,25 @@ async function describeEndedRun(run: RunRow, participant: { id: string; classRol
   };
 }
 
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
+}
+
+/**
+ * A student answers. Saves the answer and replies with what the student sees next, so moving on is
+ * one request. With a per-question timer the next question is sent in the same reply and its clock
+ * starts now; it is saved in the same database trip as the answer.
+ *
+ * Database trips, after `loadQuizContext` (1 trip): saving (1 trip). Nothing else.
+ */
 export async function submitQuizAnswer(input: {
-  sessionId: string;
-  runId: string;
+  participant: QuizAsker;
+  run: RunRow | null;
+  progress: StudentProgress;
   questionIndex: number;
   selectedOptionIndex: number;
-  participant: { id: string; classRole: string };
+  /** When the answer reached the server (milliseconds), before any database work. */
+  receivedAt: number;
 }) {
   if (input.participant.classRole === "observer") {
     throw new QuizServiceError(403, "Observers can watch but cannot answer.");
@@ -587,17 +783,14 @@ export async function submitQuizAnswer(input: {
   if (!isAnsweringRole(input.participant.classRole)) {
     throw new QuizServiceError(403, "Only students and guests can answer this quiz.");
   }
-
-  const found = await prisma.quizRun.findFirst({
-    where: { id: input.runId, sessionId: input.sessionId, status: "active" },
-    select: runSelect,
-  });
-  if (!found) {
+  if (!input.run || input.run.status !== "active") {
     throw new QuizServiceError(409, "This quiz is no longer open.");
   }
-  const now = Date.now();
-  const questions = readSnapshot(found.questionsSnapshot);
-  const { run } = await settleRun(found, questions.length, now);
+  // Judge the answer by when it arrived: the lookups before this point can take seconds on a slow
+  // connection to the database, and must not count against the student.
+  const now = input.receivedAt;
+  const questions = readSnapshot(input.run.questionsSnapshot);
+  const { run } = await settleRun(input.run, questions.length, now);
   if (run.status !== "active") {
     throw new QuizServiceError(409, "Time is up for this quiz.");
   }
@@ -605,20 +798,49 @@ export async function submitQuizAnswer(input: {
   if (!question || input.selectedOptionIndex < 0 || input.selectedOptionIndex > 3) {
     throw new QuizServiceError(400, "Choose one of the available answers.");
   }
+  const own = input.progress;
   const isCorrect = input.selectedOptionIndex === question.answerIndex;
   const submittedAt = new Date(now);
+  const answerData = {
+    runId: run.id,
+    participantId: input.participant.id,
+    questionIndex: input.questionIndex,
+    selectedOptionIndex: input.selectedOptionIndex,
+    isCorrect,
+    submittedAt,
+  };
+  const saved: AnswerRow = { questionIndex: input.questionIndex, selectedOptionIndex: input.selectedOptionIndex, isCorrect, submittedAt };
+  const withAnswer = (progress: StudentProgress): StudentProgress => ({
+    ...progress,
+    answers: [...progress.answers.filter((answer) => answer.questionIndex !== input.questionIndex), saved],
+  });
+  const reply = async (progress: StudentProgress) => ({
+    /** For the student. Never says whether they were right: that waits for their mark. */
+    reply: {
+      answer: { questionIndex: input.questionIndex, selectedOptionIndex: input.selectedOptionIndex },
+      state: await liveState(run, input.participant, progress, Date.now()),
+    },
+    /** For the tutors' live results only. */
+    tutorEvent: {
+      participantId: input.participant.id,
+      displayName: input.participant.displayName,
+      questionIndex: input.questionIndex,
+      selectedOptionIndex: input.selectedOptionIndex,
+      isCorrect,
+      submittedAt: submittedAt.toISOString(),
+    } satisfies QuizAnswerEvent,
+  });
 
   if (run.timerMode === "whole_quiz") {
     const deadline = wholeQuizDeadline(timedRun(run));
     if (deadline !== null && now > deadline + ANSWER_GRACE_MS) {
       throw new QuizServiceError(409, "Time is up for this quiz.");
     }
-    const own = await loadOwnProgress(run.id, input.participant.id);
     if (own.finishedAt) {
       throw new QuizServiceError(409, "You have already handed in this quiz.");
     }
     // Until time is up, a student may change an answer.
-    return prisma.quizAnswer.upsert({
+    await prisma.quizAnswer.upsert({
       where: {
         runId_questionIndex_participantId: {
           runId: run.id,
@@ -626,22 +848,15 @@ export async function submitQuizAnswer(input: {
           participantId: input.participant.id,
         },
       },
-      create: {
-        runId: run.id,
-        participantId: input.participant.id,
-        questionIndex: input.questionIndex,
-        selectedOptionIndex: input.selectedOptionIndex,
-        isCorrect,
-        submittedAt,
-      },
+      create: answerData,
       update: { selectedOptionIndex: input.selectedOptionIndex, isCorrect, submittedAt },
-      select: { questionIndex: true, selectedOptionIndex: true },
+      select: { questionIndex: true },
     });
+    return reply(withAnswer(own));
   }
 
   if (run.timerMode === "per_question") {
-    const own = await loadOwnProgress(run.id, input.participant.id);
-    const { position } = perQuestionProgress(timedRun(run), questions.length, own.answers, now);
+    const { position } = perQuestionProgress(timedRun(run), questions.length, own.answers, own.opens, now);
     const open =
       (position.kind === "answering" && position.questionIndex === input.questionIndex) ||
       // Sent just before the deadline on a slow connection.
@@ -651,49 +866,63 @@ export async function submitQuizAnswer(input: {
     if (!open) {
       throw new QuizServiceError(409, "Time is up for this question.");
     }
-  } else if (run.currentQuestion !== input.questionIndex || run.showResults) {
-    throw new QuizServiceError(409, "This question is no longer open.");
+
+    // Answering moves the student straight on: save the answer and send the next question together.
+    const nextIndex = input.questionIndex + 1;
+    const nextOpen = nextIndex < questions.length ? { questionIndex: nextIndex, openedAt: new Date() } : null;
+    const [answerResult, openResult] = await Promise.allSettled([
+      prisma.quizAnswer.create({ data: answerData, select: { questionIndex: true } }),
+      nextOpen
+        ? prisma.quizQuestionOpen.createMany({
+            data: [{ runId: run.id, participantId: input.participant.id, ...nextOpen }],
+            skipDuplicates: true,
+          })
+        : Promise.resolve({ count: 0 }),
+    ]);
+    if (answerResult.status === "rejected") {
+      // The next question must not start while this one is still unanswered: take it back.
+      if (nextOpen && openResult.status === "fulfilled" && openResult.value.count > 0) {
+        await prisma.quizQuestionOpen.deleteMany({
+          where: { runId: run.id, participantId: input.participant.id, questionIndex: nextIndex },
+        });
+      }
+      if (isUniqueViolation(answerResult.reason)) {
+        throw new QuizServiceError(409, "You have already submitted an answer for this question.");
+      }
+      throw answerResult.reason;
+    }
+    if (openResult.status === "rejected") throw openResult.reason;
+    const opened = nextOpen && openResult.value.count > 0 ? [nextOpen] : [];
+    return reply({ ...withAnswer(own), opens: [...own.opens, ...opened] });
   }
 
+  if (run.currentQuestion !== input.questionIndex || run.showResults) {
+    throw new QuizServiceError(409, "This question is no longer open.");
+  }
   try {
-    return await prisma.quizAnswer.create({
-      data: {
-        runId: run.id,
-        participantId: input.participant.id,
-        questionIndex: input.questionIndex,
-        selectedOptionIndex: input.selectedOptionIndex,
-        isCorrect,
-        submittedAt,
-      },
-      select: { questionIndex: true, selectedOptionIndex: true },
-    });
+    await prisma.quizAnswer.create({ data: answerData, select: { questionIndex: true } });
   } catch (error) {
-    if (
-      typeof error === "object" &&
-      error !== null &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
+    if (isUniqueViolation(error)) {
       throw new QuizServiceError(409, "You have already submitted an answer for this question.");
     }
     throw error;
   }
+  return reply(withAnswer(own));
 }
 
-/** A student hands in a whole-quiz early: their answers lock and they see their mark. */
+/**
+ * A student hands in a whole-quiz early: their answers lock and they see their mark.
+ * Database trips, after `loadQuizContext` (1 trip): saving (1 trip).
+ */
 export async function finishQuizRun(input: {
-  sessionId: string;
-  runId: string;
   participant: { id: string; classRole: string };
+  run: RunRow | null;
 }) {
   if (!isAnsweringRole(input.participant.classRole)) {
     throw new QuizServiceError(403, "Only students and guests can hand in this quiz.");
   }
-  const run = await prisma.quizRun.findFirst({
-    where: { id: input.runId, sessionId: input.sessionId, status: "active", timerMode: "whole_quiz" },
-    select: { id: true },
-  });
-  if (!run) {
+  const run = input.run;
+  if (!run || run.status !== "active" || run.timerMode !== "whole_quiz") {
     throw new QuizServiceError(409, "This quiz is no longer open.");
   }
   await prisma.quizRunFinish.createMany({
@@ -721,6 +950,7 @@ export async function getQuizResults(sessionId: string, runId: string) {
         },
       },
       finishes: { select: { participantId: true, finishedAt: true } },
+      questionOpens: { select: { participantId: true, questionIndex: true, openedAt: true } },
       answers: {
         orderBy: [{ questionIndex: "asc" }, { submittedAt: "asc" }],
         select: {
@@ -745,8 +975,7 @@ export async function getQuizResults(sessionId: string, runId: string) {
   const now = Date.now();
   const questions = readSnapshot(found.questionsSnapshot);
   const { run } = await settleRun(found, questions.length, now);
-  const nameOf = (person: { displayName: string | null; classRole: string; user: { name: string } | null }) =>
-    person.user?.name ?? person.displayName ?? (person.classRole === "guest" ? "Guest" : "Participant");
+  const nameOf = participantName;
 
   // Everyone in the class now, and anyone who answered and has since left.
   const students = new Map<string, string>();
@@ -757,8 +986,11 @@ export async function getQuizResults(sessionId: string, runId: string) {
   const finishedAt = new Map(found.finishes.map((finish) => [finish.participantId, finish.finishedAt]));
 
   const scores = [...students].map(([participantId, displayName]) => {
-    const answers = found.answers.filter((answer) => answer.participantId === participantId);
-    const evaluation = evaluateStudent(run, questions.length, answers, finishedAt.get(participantId) ?? null, now);
+    const evaluation = evaluateStudent(run, questions.length, {
+      answers: found.answers.filter((answer) => answer.participantId === participantId),
+      opens: found.questionOpens.filter((open) => open.participantId === participantId),
+      finishedAt: finishedAt.get(participantId) ?? null,
+    }, now);
     const count = (outcome: QuestionOutcome) => evaluation.outcomes.filter((value) => value === outcome).length;
     return {
       participantId,
@@ -796,6 +1028,7 @@ export async function getQuizResults(sessionId: string, runId: string) {
         correctCount: answers.filter((answer) => answer.isCorrect).length,
         answeredCount: answers.length,
         answers: answers.map((answer) => ({
+          participantId: answer.participantId,
           displayName: nameOf(answer.participant),
           selectedOptionIndex: answer.selectedOptionIndex,
           isCorrect: answer.isCorrect,
@@ -880,31 +1113,5 @@ export async function updateQuizRun(
     where: { id: run.id },
     data: { showResults: action === "show-results" },
     select: { id: true },
-  });
-}
-
-export async function findQuizParticipant(
-  request: FastifyRequest,
-  sessionId: string,
-) {
-  const guestPayload = getGuestTokenPayload(request);
-  if (guestPayload && guestPayload.guestSessionId !== sessionId) {
-    throw new QuizServiceError(403, "Access not available.");
-  }
-
-  const participantId = getParticipantId(request);
-  if (participantId) {
-    return prisma.participant.findFirst({
-      where: { id: participantId, sessionId, status: "admitted" },
-      select: { id: true, classRole: true },
-    });
-  }
-
-  const user = await getOptionalUser(request);
-  if (!user) return null;
-  return prisma.participant.findFirst({
-    where: { sessionId, userId: user.id, status: "admitted" },
-    orderBy: { joinedAt: "desc" },
-    select: { id: true, classRole: true },
   });
 }

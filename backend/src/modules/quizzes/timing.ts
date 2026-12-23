@@ -4,7 +4,8 @@
  * time by refreshing or by changing the clock on their device.
  *
  * - "none": the tutor moves everyone along; no clock.
- * - "per_question": every student has their own clock. A question stays open for `questionSeconds`.
+ * - "per_question": every student has their own clock. A question stays open for `questionSeconds`
+ *   from when the server sends it to the student.
  *   Answering moves the student straight on; if time runs out the question counts as wrong and,
  *   after a short pause that shows "Time is up", the next one starts. There is no going back.
  * - "whole_quiz": one clock for the class. Students move around freely and may change answers
@@ -28,52 +29,74 @@ export type TimedRun = {
   startedAt: Date | null;
 };
 
+/**
+ * Per-question timer: how late a question may reach a student (a slow connection, a refresh) and
+ * still get its full time. Only used to decide when the whole run can end by itself.
+ */
+export const OPEN_ALLOWANCE_MS = 15_000;
+
 /** When one of the student's answers reached the server. */
 export type AnswerTime = { questionIndex: number; submittedAt: Date };
+/** When the server first sent a question to the student. */
+export type OpenTime = { questionIndex: number; openedAt: Date };
 
 export type PerQuestionPosition =
+  /** The question is on the student's screen; its time runs from when it was sent. */
   | { kind: "answering"; questionIndex: number; startsAt: number; deadline: number }
   | { kind: "time-up"; questionIndex: number; nextStartsAt: number }
+  /** The next question is due but has not been sent yet; it starts when it is. */
+  | { kind: "to-open"; questionIndex: number; availableAt: number }
   | { kind: "finished"; finishedAt: number };
 
 /**
  * Where a student is in a per-question quiz at `now` (milliseconds), and which questions ran out of
- * time. Question 0 opens when the quiz starts; each later one opens when the student answered the
- * one before, or after the pause once its time ran out.
+ * time. A question becomes due when the quiz starts (the first one), when the student answered the
+ * one before, or after the "Time is up" pause; its time runs from when the server sent it to the
+ * student, so a slow connection does not eat into it.
  */
 export function perQuestionProgress(
   run: TimedRun,
   questionCount: number,
   answers: readonly AnswerTime[],
+  opens: readonly OpenTime[],
   now: number,
 ): { position: PerQuestionPosition; timedOut: Set<number> } {
   const timedOut = new Set<number>();
   const questionMs = (run.questionSeconds ?? 0) * 1000;
   const answeredAt = new Map(answers.map((answer) => [answer.questionIndex, answer.submittedAt.getTime()]));
-  let startsAt = run.startedAt?.getTime() ?? now;
+  const openedAt = new Map(opens.map((open) => [open.questionIndex, open.openedAt.getTime()]));
+  let availableAt = run.startedAt?.getTime() ?? now;
 
   for (let index = 0; index < questionCount; index += 1) {
+    const startsAt = openedAt.get(index);
+    if (startsAt === undefined) {
+      return { position: { kind: "to-open", questionIndex: index, availableAt }, timedOut };
+    }
     const deadline = startsAt + questionMs;
     const answered = answeredAt.get(index);
     // An answer counts only if it arrived in time (with the grace for slow connections).
     if (answered !== undefined && answered <= deadline + ANSWER_GRACE_MS) {
       if (now < answered) return { position: { kind: "answering", questionIndex: index, startsAt, deadline }, timedOut };
-      startsAt = answered;
+      availableAt = answered;
       continue;
     }
     if (now < deadline) return { position: { kind: "answering", questionIndex: index, startsAt, deadline }, timedOut };
     timedOut.add(index);
     const nextStartsAt = deadline + TIME_UP_PAUSE_MS;
     if (now < nextStartsAt) return { position: { kind: "time-up", questionIndex: index, nextStartsAt }, timedOut };
-    startsAt = nextStartsAt;
+    availableAt = nextStartsAt;
   }
-  return { position: { kind: "finished", finishedAt: startsAt }, timedOut };
+  return { position: { kind: "finished", finishedAt: availableAt }, timedOut };
 }
 
-/** The latest moment anyone can still be busy with a per-question quiz: every question timed out. */
+/**
+ * The latest moment anyone can still be busy with a per-question quiz: every question timed out,
+ * and each reached the student as late as the allowance permits.
+ */
 export function perQuestionLatestEnd(run: TimedRun, questionCount: number): number | null {
   if (!run.startedAt || !run.questionSeconds) return null;
-  return run.startedAt.getTime() + questionCount * (run.questionSeconds * 1000 + TIME_UP_PAUSE_MS);
+  return run.startedAt.getTime() +
+    questionCount * (run.questionSeconds * 1000 + TIME_UP_PAUSE_MS + OPEN_ALLOWANCE_MS);
 }
 
 /** When a whole-quiz run's time is up, in milliseconds. */
