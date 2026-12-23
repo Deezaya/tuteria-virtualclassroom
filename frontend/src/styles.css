@@ -5373,7 +5373,87 @@ a {
 
 .classroom-timer-menu {
   position: relative;
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A running timer shows its time on the clock button. */
+.classroom-topbar-icon.with-time {
+  display: inline-flex;
+  width: auto;
+  min-width: 40px;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+}
+
+.classroom-timer-time {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* Countdown warnings: amber from 30 s left, red from 10 s left, on every screen. */
+.classroom-topbar-icon.with-time.warning,
+.classroom-phone-timer.warning {
+  border-color: #f2a516;
+  background: #fff4d6;
+  color: #a15c00;
+}
+
+.classroom-topbar-icon.with-time.danger,
+.classroom-phone-timer.danger {
+  border-color: #c81e2a;
+  background: #c81e2a;
+  color: #fff;
+  animation: classroom-timer-pulse 1s ease-in-out infinite;
+}
+
+.classroom-timer-level.warning {
+  color: #a15c00;
+}
+
+.classroom-timer-level.danger {
+  color: #c81e2a;
+}
+
+@keyframes classroom-timer-pulse {
+  50% {
+    box-shadow: 0 0 0 5px rgba(200, 30, 42, 0.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .classroom-topbar-icon.with-time.danger,
+  .classroom-phone-timer.danger {
+    animation: none;
+  }
+}
+
+/* Mute button for the timer sounds (the colours and "Time's up" still show when muted). */
+.classroom-timer-mute {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #dce4ef;
+  border-radius: 50%;
+  background: #fff;
+  color: #405675;
+  cursor: pointer;
+}
+
+.classroom-timer-mute:hover {
+  background: #f3f6fc;
+}
+
+.classroom-timer-mute.muted {
+  color: #a3202a;
 }
 
 .classroom-topbar-icon {
@@ -5547,6 +5627,42 @@ a {
   font-size: 12px;
   font-weight: 600;
   box-shadow: var(--shadow-elevated);
+}
+
+/* "Time's up": clear for everyone in the class. */
+.classroom-timer-toast.time-up {
+  display: flex;
+  max-width: calc(100vw - 24px);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 20px;
+  border-radius: 14px;
+  background: #c81e2a;
+}
+
+.classroom-timer-toast.time-up strong {
+  font-size: 18px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.classroom-timer-toast.time-up span {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.classroom-timer-toast.time-up button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  cursor: pointer;
 }
 
 .tb-phone-brand {
@@ -6054,8 +6170,17 @@ a {
     font-weight: 700;
   }
 
-  .classroom-phone-timer.urgent {
-    color: #ff7777;
+  .classroom-timer-mute.phone {
+    width: 36px;
+    height: 36px;
+    flex-basis: 36px;
+    border-color: rgba(255, 255, 255, 0.18);
+    background: #2b3541;
+    color: #fff;
+  }
+
+  .classroom-timer-mute.phone.muted {
+    color: #ff9b9b;
   }
 
   .phone-leave-menu {
