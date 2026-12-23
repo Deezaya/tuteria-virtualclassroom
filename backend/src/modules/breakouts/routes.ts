@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { prisma } from "../../db.js";
+import { prisma, SLOW_NETWORK_TRANSACTION } from "../../db.js";
 import { config } from "../../config.js";
 import { getOptionalUser, getParticipantId } from "../join/service.js";
 import { readPermissions } from "../sessions/permissions.js";
@@ -353,7 +353,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
             });
           }
         }
-      });
+      }, SLOW_NETWORK_TRANSACTION);
       await publishBreakoutEvent(parsedParams.data.sessionId, [...priorRoomIds, ...finalRoomIds], {
         type: "state-changed",
       });
@@ -466,7 +466,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
         await transaction.breakoutRoom.deleteMany({
           where: { sessionId: parsed.data.sessionId },
         });
-      });
+      }, SLOW_NETWORK_TRANSACTION);
       await publishBreakoutEvent(parsed.data.sessionId, roomIds, { type: "state-changed" });
       return reply.send({ message: "Everyone returned to the main room" });
     },

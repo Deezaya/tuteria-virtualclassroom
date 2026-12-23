@@ -842,6 +842,42 @@ export type SavedQuiz = {
   questions: Array<QuizQuestionInput & { id: string; position: number; explanation: string | null }>;
 };
 
+/** How a live quiz is timed. */
+export type QuizTimerMode = "none" | "per_question" | "whole_quiz";
+
+/** What the tutor picks before starting a quiz. */
+export type QuizTimerSettings =
+  | { mode: "none" }
+  | { mode: "per_question"; questionSeconds: number }
+  | { mode: "whole_quiz"; totalMinutes: number };
+
+/** Times are milliseconds on the server's clock; see `serverNow`. */
+export type QuizTimerInfo = {
+  mode: QuizTimerMode;
+  questionSeconds: number | null;
+  totalSeconds: number | null;
+  startedAt: number | null;
+  /** Whole quiz: when time is up. */
+  deadline: number | null;
+};
+
+/** Where a student is in a per-question quiz. */
+export type QuizPosition =
+  | { kind: "answering"; questionIndex: number; startsAt: number; deadline: number }
+  | { kind: "time-up"; questionIndex: number; nextStartsAt: number }
+  /** The next question is due but not sent yet; asking again sends it and starts its clock. */
+  | { kind: "to-open"; questionIndex: number; availableAt: number }
+  | { kind: "finished"; finishedAt: number };
+
+export type QuizQuestionOutcome = "correct" | "wrong" | "timed-out" | "not-answered" | "pending";
+
+/** A student's own mark. Only that student receives it. */
+export type QuizMyResult = {
+  correct: number;
+  total: number;
+  questions: Array<{ question: string; outcome: QuizQuestionOutcome }>;
+};
+
 export type PublicQuizRun = {
   id: string;
   title: string;
@@ -849,6 +885,7 @@ export type PublicQuizRun = {
   currentQuestion: number;
   questionCount: number;
   showResults: boolean;
+  timer: QuizTimerInfo;
   question: {
     question: string;
     options: string[];
@@ -856,6 +893,76 @@ export type PublicQuizRun = {
     explanation?: string | null;
   } | null;
   myAnswers: Array<{ questionIndex: number; selectedOptionIndex: number }>;
+  /** Per-question quiz, students only. */
+  position: QuizPosition | null;
+  /** Whole quiz, students only: every question, so they can move between them. */
+  questions: Array<{ question: string; options: string[] } | null> | null;
+  /** This student is done (finished, handed in, or time is up). */
+  finished: boolean;
+  myResult: QuizMyResult | null;
+};
+
+/**
+ * One student's answer, sent the moment they answer. The server sends it to tutors and admins only,
+ * on the class event stream ("quiz-answered"). `answer` is null when a student handed in a quiz.
+ */
+export type QuizAnswerEvent = {
+  participantId: string;
+  displayName: string;
+  questionIndex: number;
+  selectedOptionIndex: number;
+  isCorrect: boolean;
+  submittedAt: string;
+};
+
+export type QuizAnsweredMessage = { runId: string; answer: QuizAnswerEvent | null };
+
+/** Reads a "quiz-answered" event from the class event stream, or null if it is not one. */
+export function readQuizAnsweredMessage(data: unknown): QuizAnsweredMessage | null {
+  if (typeof data !== "object" || data === null) return null;
+  const { runId, answer } = data as Record<string, unknown>;
+  if (typeof runId !== "string") return null;
+  if (answer === null) return { runId, answer: null };
+  if (typeof answer !== "object" || answer === null) return null;
+  const value = answer as Record<string, unknown>;
+  if (
+    typeof value.participantId !== "string" ||
+    typeof value.displayName !== "string" ||
+    typeof value.questionIndex !== "number" ||
+    typeof value.selectedOptionIndex !== "number" ||
+    typeof value.isCorrect !== "boolean" ||
+    typeof value.submittedAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    runId,
+    answer: {
+      participantId: value.participantId,
+      displayName: value.displayName,
+      questionIndex: value.questionIndex,
+      selectedOptionIndex: value.selectedOptionIndex,
+      isCorrect: value.isCorrect,
+      submittedAt: value.submittedAt,
+    },
+  };
+}
+
+/** The quiz that ended most recently, so its results can still be shown. */
+export type EndedQuizRun = {
+  id: string;
+  title: string;
+  timerMode: QuizTimerMode;
+  questionCount: number;
+  endedAt: number | null;
+  myResult: QuizMyResult | null;
+};
+
+export type ActiveQuizState = {
+  /** The server's clock when it answered, to line up countdowns. */
+  serverNow: number;
+  run: PublicQuizRun | null;
+  lastRun: EndedQuizRun | null;
 };
 
 export type QuizRunResults = {
@@ -864,8 +971,20 @@ export type QuizRunResults = {
   status: "ready" | "active" | "ended";
   currentQuestion: number;
   showResults: boolean;
+  timer: QuizTimerInfo;
   answeredCount: number;
   participantCount: number;
+  /** Every student's mark. Only the tutor receives this. */
+  students: Array<{
+    participantId: string;
+    displayName: string;
+    correct: number;
+    wrong: number;
+    timedOut: number;
+    notAnswered: number;
+    total: number;
+    status: "not-started" | "in-progress" | "finished";
+  }>;
   questions: Array<{
     question: string;
     options: string[];
@@ -874,6 +993,7 @@ export type QuizRunResults = {
     correctCount: number;
     answeredCount: number;
     answers: Array<{
+      participantId: string;
       displayName: string;
       selectedOptionIndex: number;
       isCorrect: boolean;
@@ -933,9 +1053,7 @@ export function launchQuiz(
   );
 }
 
-export function getActiveQuiz(
-  sessionId: string,
-): Promise<{ run: PublicQuizRun | null }> {
+export function getActiveQuiz(sessionId: string): Promise<ActiveQuizState> {
   return request(`/sessions/${encodeURIComponent(sessionId)}/quizzes/active`);
 }
 
@@ -951,10 +1069,12 @@ export function controlQuiz(
   sessionId: string,
   runId: string,
   action: QuizControlAction,
+  /** Only when starting: how the quiz is timed. */
+  timer?: QuizTimerSettings,
 ): Promise<{ run: { id: string } }> {
   return request(
     `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/control`,
-    { method: "POST", body: JSON.stringify({ action }) },
+    { method: "POST", body: JSON.stringify(timer ? { action, timer } : { action }) },
   );
 }
 
@@ -963,13 +1083,28 @@ export function submitQuizAnswer(
   runId: string,
   questionIndex: number,
   selectedOptionIndex: number,
-): Promise<{ answer: { questionIndex: number; selectedOptionIndex: number } }> {
+): Promise<{
+  answer: { questionIndex: number; selectedOptionIndex: number };
+  /** What this student sees next (for a per-question timer, the next question, its clock running). */
+  state: ActiveQuizState;
+}> {
   return request(
     `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/answers`,
     {
       method: "POST",
       body: JSON.stringify({ questionIndex, selectedOptionIndex }),
     },
+  );
+}
+
+/** Whole-quiz timer: hand in early. One request; the reply carries the student's mark. */
+export function finishQuiz(
+  sessionId: string,
+  runId: string,
+): Promise<{ finished: true; state: ActiveQuizState }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/finish`,
+    { method: "POST" },
   );
 }
 
@@ -980,6 +1115,67 @@ export function getQuizResults(
   return request(
     `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/results`,
   );
+}
+
+/** One student's mark in a recorded quiz. `key` is "user:…" (signed in) or "guest:…" (one class only). */
+export type QuizRecordStudent = {
+  key: string;
+  name: string;
+  guest: boolean;
+  correct: number;
+  wrong: number;
+  timedOut: number;
+  notAnswered: number;
+  total: number;
+  status: "finished" | "in-progress";
+};
+
+/** A quiz that was started in a class, with who launched it and every student's mark. */
+export type QuizRecord = {
+  id: string;
+  title: string;
+  space: { id: string; name: string };
+  sessionId: string;
+  startedAt: string;
+  endedAt: string | null;
+  status: "running" | "ended";
+  launchedBy: string | null;
+  timer: { mode: QuizTimerMode; questionSeconds: number | null; totalSeconds: number | null };
+  questionCount: number;
+  studentCount: number;
+  averageCorrect: number | null;
+  /** Everyone's marks; only the chosen student's when filtering by student. */
+  students: QuizRecordStudent[];
+};
+
+export type QuizRecordStudentOption = {
+  key: string;
+  name: string;
+  guest: boolean;
+  /** For a guest: when they joined the class (a guest is only known inside that class). */
+  joinedAt: string | null;
+};
+
+export type QuizRecordsPage = {
+  page: number;
+  hasMore: boolean;
+  runs: QuizRecord[];
+  /** Page 1 only: what can be filtered by. */
+  spaces?: Array<{ id: string; name: string }>;
+  students?: QuizRecordStudentOption[];
+};
+
+/** One page of quiz records; page 1 also carries the spaces and students to filter by. */
+export function getQuizRecords(options: {
+  spaceId?: string;
+  student?: string;
+  page?: number;
+}): Promise<QuizRecordsPage> {
+  const query = new URLSearchParams();
+  if (options.spaceId) query.set("spaceId", options.spaceId);
+  if (options.student) query.set("student", options.student);
+  if (options.page !== undefined) query.set("page", String(options.page));
+  return request<QuizRecordsPage>(`/quiz-records?${query.toString()}`);
 }
 
 export type RecordingMode = "automatic" | "manual";

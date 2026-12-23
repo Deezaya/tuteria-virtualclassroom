@@ -110,6 +110,7 @@ import {
   getSessionEventsUrl,
   getJoinEventsTicket,
   getSessionEventsTicket,
+  readQuizAnsweredMessage,
   getSessionAttendance,
   getSessions,
   getSpaces,
@@ -150,9 +151,20 @@ import {
   type BreakoutRoom,
   type SessionTimer,
   type SessionTimerSnapshot,
+  type QuizAnsweredMessage,
 } from "./api/client";
 import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
+import {
+  BEEP_SECONDS,
+  ClassTimerMuteButton,
+  classTimerLevel,
+  playClassTimeUpTone,
+  playClassTimerBeep,
+  prepareClassTimerSound,
+  useClassTimerMuted,
+} from "./classTimerAlerts";
 import { QuizLibrary } from "./quizzes/QuizLibrary";
+import { QuizRecordsPage } from "./quizzes/QuizRecordsPage";
 import { QuizRunPanel } from "./quizzes/QuizRunPanel";
 import { LibraryPage } from "./library/LibraryPage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -390,7 +402,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   return children;
 }
 
-function Icon({ name }: { name: "spaces" | "sessions" | "library" | "settings" }) {
+function Icon({ name }: { name: "spaces" | "sessions" | "quizzes" | "library" | "settings" }) {
   const paths = {
     spaces: (
       <>
@@ -404,6 +416,14 @@ function Icon({ name }: { name: "spaces" | "sessions" | "library" | "settings" }
       <>
         <circle cx="12" cy="12" r="9" />
         <path d="M12 7v5l3 2" />
+      </>
+    ),
+    quizzes: (
+      <>
+        <path d="M9 4h6" />
+        <rect x="5" y="3" width="14" height="18" rx="2" />
+        <path d="m8.5 11 1.5 1.5L13 9.5" />
+        <path d="M8.5 16.5h7" />
       </>
     ),
     library: (
@@ -446,6 +466,7 @@ function AppShell() {
   const navItems = [
     { to: "/spaces", label: "Spaces", icon: "spaces" as const },
     { to: "/sessions", label: "Sessions", icon: "sessions" as const },
+    { to: "/quiz-results", label: "Quiz results", icon: "quizzes" as const },
     { to: "/library", label: "Library", icon: "library" as const },
     { to: "/settings", label: "Settings", icon: "settings" as const },
   ];
@@ -457,7 +478,10 @@ function AppShell() {
         <p className="sidebar-label">WORKSPACE</p>
         <nav className="side-nav" aria-label="Workspace">
           {navItems
-            .filter((item) => item.to !== "/library" || user?.role === "admin" || user?.role === "tutor")
+            .filter((item) =>
+              (item.to !== "/library" && item.to !== "/quiz-results")
+              || user?.role === "admin"
+              || user?.role === "tutor")
             .map((item) => (
             <NavLink
               className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
@@ -1945,6 +1969,9 @@ function RoomTestControls({
   const serverClockOffsetRef = useRef(0);
   const [localNow, setLocalNow] = useState(() => Date.now());
   const [quizRefreshVersion, setQuizRefreshVersion] = useState(0);
+  // Students' answers (tutors and admins only receive these), numbered, for the live results. A short
+  // list, so answers arriving together are all kept until the quiz panel has handled them.
+  const [quizAnswered, setQuizAnswered] = useState<Array<{ sequence: number; message: QuizAnsweredMessage }>>([]);
   const [browserRefreshVersion, setBrowserRefreshVersion] = useState(0);
   const { status: remoteBrowser, reload: reloadRemoteBrowser } = useRemoteBrowser(sessionId, browserRefreshVersion);
   const [timerToast, setTimerToast] = useState("");
@@ -1955,6 +1982,11 @@ function RoomTestControls({
   const [timerEndTimeInput, setTimerEndTimeInput] = useState(defaultEndTimeValue);
   const [timerCustomMinutes, setTimerCustomMinutes] = useState("15");
   const [timerBusy, setTimerBusy] = useState(false);
+  // Class timer sounds: muted or not (remembered for this tab), and the last beep played.
+  const [timerMuted, toggleTimerMuted] = useClassTimerMuted();
+  const timerMutedRef = useRef(timerMuted);
+  timerMutedRef.current = timerMuted;
+  const lastTimerBeepRef = useRef<string | null>(null);
   const [myHandRaised, setMyHandRaised] = useState(false);
   const [handRaisedAtById, setHandRaisedAtById] = useState<Record<string, string>>({});
   const [reactionPopoverOpen, setReactionPopoverOpen] = useState(false);
@@ -2079,6 +2111,19 @@ function RoomTestControls({
         ),
       )
     : 0;
+  // Countdown only: amber from 30 s left, red from 10 s left (a stopwatch stays as it is).
+  const timerLevel = timer?.mode === "countdown" ? classTimerLevel(timerSeconds) : null;
+  useEffect(() => {
+    if (timer) prepareClassTimerSound();
+  }, [timer]);
+  // One beep for each of the last five seconds (the time-up tone plays with the "Time's up" message).
+  useEffect(() => {
+    if (timer?.mode !== "countdown" || timerSeconds < 1 || timerSeconds > BEEP_SECONDS) return;
+    const key = `${timer.startedAt}:${timerSeconds}`;
+    if (lastTimerBeepRef.current === key) return;
+    lastTimerBeepRef.current = key;
+    if (!timerMuted) playClassTimerBeep();
+  }, [timer, timerMuted, timerSeconds]);
   const canUseHand = classRole !== "observer" && !spyRoomId &&
     (myPermissions.raiseHand || myHandRaised);
   const canUseReactions = classRole !== "observer" && !spyRoomId && myPermissions.reactions;
@@ -2155,11 +2200,12 @@ function RoomTestControls({
     if (notifiedTimerRef.current === startedAt) return;
     notifiedTimerRef.current = startedAt;
     setTimerToast("Time's up");
+    if (!timerMutedRef.current) playClassTimeUpTone();
     if (timerToastRef.current !== null) window.clearTimeout(timerToastRef.current);
     timerToastRef.current = window.setTimeout(() => {
       setTimerToast("");
       timerToastRef.current = null;
-    }, 4000);
+    }, 8000);
   }, []);
 
   const applyTimerSnapshot = useCallback((
@@ -2234,6 +2280,22 @@ function RoomTestControls({
         events.addEventListener("quiz-changed", () => {
           if (active) setQuizRefreshVersion((version) => version + 1);
         });
+        events.addEventListener("quiz-answered", (event) => {
+          if (!active) return;
+          let message: QuizAnsweredMessage | null = null;
+          try {
+            message = readQuizAnsweredMessage(JSON.parse((event as MessageEvent<string>).data));
+          } catch {
+            message = null;
+          }
+          if (message) {
+            const received = message;
+            setQuizAnswered((current) => [
+              ...current.slice(-199),
+              { sequence: (current[current.length - 1]?.sequence ?? 0) + 1, message: received },
+            ]);
+          }
+        });
         events.addEventListener("breakouts-changed", () => {
           if (active) requestBreakoutRefresh();
         });
@@ -2272,7 +2334,16 @@ function RoomTestControls({
 
   useEffect(() => {
     if (!timer) return;
-    const tick = window.setInterval(() => {
+    // A countdown ticks just after each whole second on the server's clock, so the display, the
+    // colours and the beeps change on time and no second is skipped. A stopwatch ticks every second.
+    const nextTickIn = (now: number) => {
+      const current = timerSnapshotRef.current.timer;
+      if (current?.mode !== "countdown" || !current.endsAt) return 1000;
+      const msLeft = Date.parse(current.endsAt) - (now + serverClockOffsetRef.current);
+      return msLeft > 0 ? (msLeft % 1000 || 1000) + 20 : 20;
+    };
+    let tick = 0;
+    const step = () => {
       const now = Date.now();
       setLocalNow(now);
       const current = timerSnapshotRef.current.timer;
@@ -2288,9 +2359,12 @@ function RoomTestControls({
         };
         timerSnapshotRef.current = cleared;
         setTimerSnapshot(cleared);
+        return;
       }
-    }, 1000);
-    return () => window.clearInterval(tick);
+      tick = window.setTimeout(step, nextTickIn(now));
+    };
+    tick = window.setTimeout(step, nextTickIn(Date.now()));
+    return () => window.clearTimeout(tick);
   }, [notifyTimerExpired, timer]);
 
   useEffect(() => () => {
@@ -3901,7 +3975,9 @@ function RoomTestControls({
         <div className="classroom-timer-card">
           <div>
             <strong>{timer.label}</strong>
-            <span>{formatTimerDisplay(timerSeconds)}</span>
+            <span className={timerLevel ? `classroom-timer-level ${timerLevel}` : undefined}>
+              {formatTimerDisplay(timerSeconds)}
+            </span>
           </div>
           {isHostClassRole && (
             <button disabled={timerBusy} onClick={() => void stopTimer()} type="button">
@@ -4225,15 +4301,20 @@ function RoomTestControls({
           <button
             aria-expanded={timerMenuOpen}
             aria-haspopup="dialog"
-            aria-label="Class timer"
-            className={`classroom-topbar-icon${timerMenuOpen ? " active" : ""}${timer ? " timer-running" : ""}`}
+            aria-label={timer
+              ? `Class timer: ${formatTimerDisplay(timerSeconds)} ${timer.mode === "countdown" ? "left" : "so far"}`
+              : "Class timer"}
+            className={`classroom-topbar-icon${timerMenuOpen ? " active" : ""}${timer ? " timer-running with-time" : ""}${timerLevel ? ` ${timerLevel}` : ""}`}
             onClick={() => setTimerMenuOpen((open) => !open)}
             title={timer ? "Timer running" : "Class timer"}
             type="button"
           >
             <Clock3 aria-hidden="true" size={17} />
-            {timer && <i aria-hidden="true" />}
+            {timer && <span className="classroom-timer-time">{formatTimerDisplay(timerSeconds)}</span>}
           </button>
+          {timer?.mode === "countdown" && !isPhone && (
+            <ClassTimerMuteButton muted={timerMuted} onToggle={toggleTimerMuted} />
+          )}
           {timerMenuOpen && !isPhone && timerPopup}
         </div>
         {isHostClassRole && (
@@ -4406,10 +4487,13 @@ function RoomTestControls({
       {isPhone && (
         <div className="classroom-phone-top-right">
           {timer && (
-            <span className={`classroom-phone-timer${timer.mode === "countdown" && timerSeconds <= 60 ? " urgent" : ""}`}>
+            <span className={`classroom-phone-timer${timerLevel ? ` ${timerLevel}` : ""}`} role="timer">
               <Clock3 aria-hidden="true" size={14} />
               <span>{formatTimerDisplay(timerSeconds)}</span>
             </span>
+          )}
+          {timer?.mode === "countdown" && (
+            <ClassTimerMuteButton className="phone" muted={timerMuted} onToggle={toggleTimerMuted} />
           )}
           <div className="room-leave-menu classroom-leave-menu phone-leave-menu" ref={menuRef}>
             <button
@@ -4452,8 +4536,20 @@ function RoomTestControls({
       {isPhone && inviteMenuOpen && isHostClassRole && createPortal(invitePopup, document.body)}
 
       {timerToast && (
-        <div aria-live="assertive" className="classroom-timer-toast" role="status">
-          {timerToast}
+        <div aria-live="assertive" className="classroom-timer-toast time-up" role="alert">
+          <strong>{timerToast}</strong>
+          <span>The class timer has ended.</span>
+          <button
+            aria-label="Dismiss"
+            onClick={() => {
+              setTimerToast("");
+              if (timerToastRef.current !== null) window.clearTimeout(timerToastRef.current);
+              timerToastRef.current = null;
+            }}
+            type="button"
+          >
+            <X aria-hidden="true" size={15} />
+          </button>
         </div>
       )}
 
@@ -5477,6 +5573,7 @@ function RoomTestControls({
         )}
 
         <QuizRunPanel
+          answered={quizAnswered}
           classRole={classRole}
           refreshVersion={quizRefreshVersion}
           sessionId={sessionId}
@@ -6766,6 +6863,7 @@ export function App() {
       >
         <Route path="/spaces" element={<SpacesPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
+        <Route path="/quiz-results" element={<QuizRecordsPage />} />
         <Route path="/library" element={<LibraryPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>

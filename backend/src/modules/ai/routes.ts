@@ -84,6 +84,8 @@ async function runAiRequest<T>(
     return await action();
   } catch (error) {
     if (error instanceof AiServiceError) {
+      // The reason stays in the server log only; the person sees the friendly message.
+      request.log.warn({ type, status: error.statusCode, detail: error.detail }, "AI assistant request failed");
       return reply.code(error.statusCode).send({ message: error.message });
     }
     throw error;
@@ -107,7 +109,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
         return invalidRequest(reply, "Your input must be 1000 characters or fewer.");
       }
       return runAiRequest(request, reply, "learning-resource", () =>
-        generateLearningResource(parsed.data),
+        generateLearningResource(parsed.data, request.log),
       );
     },
   );
@@ -123,7 +125,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       if (!isWithinInputLimit([parsed.data.topic, parsed.data.difficulty])) {
         return invalidRequest(reply, "Your input must be 1000 characters or fewer.");
       }
-      return runAiRequest(request, reply, "quiz", () => generateQuiz(parsed.data));
+      return runAiRequest(request, reply, "quiz", () => generateQuiz(parsed.data, request.log));
     },
   );
 
@@ -138,7 +140,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       if (!isWithinInputLimit([parsed.data.description])) {
         return invalidRequest(reply, "Your input must be 1000 characters or fewer.");
       }
-      return runAiRequest(request, reply, "image", () => generateImage(parsed.data));
+      return runAiRequest(request, reply, "image", () => generateImage(parsed.data, request.log));
     },
   );
 };

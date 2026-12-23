@@ -36,6 +36,14 @@ enum QuizRunStatus {
   ended
 }
 
+// How a live quiz is timed: not at all (the tutor moves everyone along), a fixed time per question
+// (it moves on by itself), or one time limit for the whole quiz (students move around on their own).
+enum QuizTimerMode {
+  none
+  per_question
+  whole_quiz
+}
+
 enum LibraryVisibility {
   private
   organisation
@@ -158,6 +166,9 @@ model Participant {
   breakoutRoom   BreakoutRoom? @relation(fields: [breakoutRoomId], references: [id], onDelete: SetNull)
   chatMessages ChatMessage[]
   quizAnswers  QuizAnswer[]
+  quizFinishes QuizRunFinish[]
+  quizQuestionOpens QuizQuestionOpen[]
+  quizRunsLaunched QuizRun[] @relation("QuizRunLauncher")
   eventStreamTickets EventStreamTicket[]
 
   @@index([sessionId, status])
@@ -268,13 +279,49 @@ model QuizRun {
   status            QuizRunStatus @default(ready)
   currentQuestion   Int           @default(0)
   showResults       Boolean       @default(false)
+  timerMode         QuizTimerMode @default(none)
+  /// Per-question mode: seconds each question stays open.
+  questionSeconds   Int?
+  /// Whole-quiz mode: seconds for the whole quiz.
+  totalSeconds      Int?
   createdAt         DateTime      @default(now())
   startedAt         DateTime?
   endedAt           DateTime?
+  /// The tutor or admin (their place in this class) who launched the quiz.
+  launchedById      String?       @db.Uuid
+  launchedBy        Participant?  @relation("QuizRunLauncher", fields: [launchedById], references: [id], onDelete: SetNull)
   answers           QuizAnswer[]
+  finishes          QuizRunFinish[]
+  questionOpens     QuizQuestionOpen[]
 
   @@index([sessionId, status, createdAt])
   @@map("quiz_runs")
+}
+
+// A student who handed in a whole-quiz early: their answers are locked and they see their mark.
+model QuizRunFinish {
+  runId         String      @db.Uuid
+  run           QuizRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  participantId String      @db.Uuid
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  finishedAt    DateTime    @default(now())
+
+  @@id([runId, participantId])
+  @@map("quiz_run_finishes")
+}
+
+// Per-question timer: when the server first sent a question to a student. Their time for that
+// question runs from here, so a slow connection does not eat into it.
+model QuizQuestionOpen {
+  runId         String      @db.Uuid
+  run           QuizRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  participantId String      @db.Uuid
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  questionIndex Int
+  openedAt      DateTime
+
+  @@id([runId, participantId, questionIndex])
+  @@map("quiz_question_opens")
 }
 
 model QuizAnswer {

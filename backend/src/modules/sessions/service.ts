@@ -1,5 +1,5 @@
 import { DataPacket_Kind, RoomServiceClient } from "livekit-server-sdk";
-import { prisma } from "../../db.js";
+import { prisma, SLOW_NETWORK_TRANSACTION } from "../../db.js";
 import type { FastifyRequest } from "fastify";
 import type { ParticipantStatus } from "@prisma/client";
 import { config } from "../../config.js";
@@ -225,7 +225,7 @@ export async function endSession(
       kind: "ended" as const,
       breakoutRoomIds: session.breakoutRooms.map((room) => room.id),
     };
-  });
+  }, SLOW_NETWORK_TRANSACTION);
 
   if (result.kind === "ended") {
     emitSessionEvent(sessionId, { type: "session-ended" });
