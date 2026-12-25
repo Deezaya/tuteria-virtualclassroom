@@ -124,7 +124,12 @@ export async function deleteSavedQuiz(id: string): Promise<boolean> {
  * the run, and the saved quiz is not changed, so it can be launched again later.
  * The reads run in parallel: one round trip, then the insert.
  */
-export async function launchSavedQuiz(sessionId: string, savedQuizId: string) {
+export async function launchSavedQuiz(
+  sessionId: string,
+  savedQuizId: string,
+  /** The host's place in this class, shown as "launched by" on the Quiz results page. */
+  launchedById: string,
+) {
   const [session, source, openRun] = await Promise.all([
     prisma.session.findUnique({
       where: { id: sessionId },
@@ -170,6 +175,7 @@ export async function launchSavedQuiz(sessionId: string, savedQuizId: string) {
       title: source.title,
       questionsSnapshot: snapshot.data,
       status: "ready",
+      launchedById,
     },
     select: { id: true, sessionId: true },
   });

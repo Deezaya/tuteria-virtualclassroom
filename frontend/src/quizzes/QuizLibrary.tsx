@@ -36,6 +36,8 @@ export function QuizLibrary({ spaceId, sessionId, onRunChanged }: Props) {
   const [quizzes, setQuizzes] = useState<SavedQuiz[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  /** Only while an AI quiz is being generated (busy also covers saving and launching). */
+  const [aiGenerating, setAiGenerating] = useState(false);
   const [error, setError] = useState("");
   const [editingQuizId, setEditingQuizId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -120,6 +122,7 @@ export function QuizLibrary({ spaceId, sessionId, onRunChanged }: Props) {
       return;
     }
     setBusy(true);
+    setAiGenerating(true);
     setError("");
     try {
       const result = await createAiQuiz({
@@ -138,6 +141,7 @@ export function QuizLibrary({ spaceId, sessionId, onRunChanged }: Props) {
       setError(cause instanceof Error ? cause.message : "Could not generate an AI quiz.");
     } finally {
       setBusy(false);
+      setAiGenerating(false);
     }
   }
 
@@ -287,9 +291,12 @@ export function QuizLibrary({ spaceId, sessionId, onRunChanged }: Props) {
                 onClick={() => void generateWithAi()}
                 type="button"
               >
-                {busy ? "Generating…" : "Generate and edit"}
+                {aiGenerating ? "Generating…" : "Generate and edit"}
               </button>
             </div>
+            {aiGenerating && (
+              <p className="quiz-ai-wait" role="status">Generating, this can take up to a minute.</p>
+            )}
           </details>
 
           <div className="quiz-question-list">

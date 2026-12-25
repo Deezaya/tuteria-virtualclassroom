@@ -23,6 +23,7 @@ import {
 import { permissionKeys } from "./permissions.js";
 import {
   emitJoinStatus,
+  isTutorOnlyEvent,
   subscribeToSessionEvents,
 } from "../join/events.js";
 import {
@@ -254,11 +255,15 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
       let active = false;
       let closed = false;
       let sessionEnded = false;
+      // Known once the listener is looked up below, before any event is written.
+      let listenerIsTutor = false;
       const queuedEvents: Array<import("../join/events.js").SessionEvent> = [];
       const raw = reply.raw;
       let keepAlive: ReturnType<typeof setInterval> | null = null;
       const sendEvent = (event: import("../join/events.js").SessionEvent) => {
         if (active && !raw.destroyed) {
+          // Students' answers go to tutors and admins only.
+          if (isTutorOnlyEvent(event) && !listenerIsTutor) return;
           raw.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
           if (event.type === "session-ended") {
             sessionEnded = true;
@@ -291,6 +296,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
       let participant: {
         id: string;
         status: string;
+        classRole: string;
         session: { endedAt: Date | null };
       } | null;
       try {
@@ -299,6 +305,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
           select: {
             id: true,
             status: true,
+            classRole: true,
             session: { select: { endedAt: true } },
           },
         });
@@ -314,6 +321,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
         cleanup();
         return reply.code(403).send({ message: "Only admitted participants can read session events" });
       }
+      listenerIsTutor = participant.classRole === "tutor" || participant.classRole === "admin";
 
       reply.hijack();
       raw.writeHead(200, {
