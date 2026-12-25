@@ -23,6 +23,7 @@ import {
   updateQuizRun,
   updateSpaceQuiz,
 } from "./service.js";
+import { launchSavedQuiz } from "../saved-quizzes/service.js";
 
 const spaceParams = z.object({ spaceId: z.string().uuid() });
 const spaceQuizParams = z.object({
@@ -33,6 +34,10 @@ const sessionParams = z.object({ sessionId: z.string().uuid() });
 const sessionQuizParams = z.object({
   sessionId: z.string().uuid(),
   quizId: z.string().uuid(),
+});
+const sessionSavedQuizParams = z.object({
+  sessionId: z.string().uuid(),
+  savedQuizId: z.string().uuid(),
 });
 const sessionRunParams = z.object({
   sessionId: z.string().uuid(),
@@ -206,6 +211,28 @@ export const quizRoutes: FastifyPluginAsync = async (app) => {
           params.data.quizId,
           session.spaceId,
         );
+        broadcastQuizChanged(params.data.sessionId, run.id, request.log);
+        return reply.code(201).send({ run });
+      } catch (error) {
+        if (isUniqueViolation(error)) {
+          return reply.code(409).send({ message: "End the current quiz before launching another." });
+        }
+        return serviceError(reply, error);
+      }
+    },
+  );
+
+  // Launches a shared Library quiz in this class. Only tutors and admins who are
+  // hosting the class can do this; the saved quiz itself is never changed.
+  app.post(
+    "/sessions/:sessionId/saved-quizzes/:savedQuizId/launch",
+    { preHandler: requireRoles("admin", "tutor") },
+    async (request, reply) => {
+      const params = sessionSavedQuizParams.safeParse(request.params);
+      if (!params.success) return invalid(reply);
+      if (!(await requireHost(request, reply, params.data.sessionId))) return;
+      try {
+        const run = await launchSavedQuiz(params.data.sessionId, params.data.savedQuizId);
         broadcastQuizChanged(params.data.sessionId, run.id, request.log);
         return reply.code(201).send({ run });
       } catch (error) {

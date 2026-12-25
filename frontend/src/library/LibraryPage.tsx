@@ -7,6 +7,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import {
   deleteLibraryFile,
   getLibraryFiles,
@@ -19,6 +20,7 @@ import {
   type LibraryVisibility,
 } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { LibraryQuizzes } from "../quizzes/LibraryQuizzes";
 import "./library.css";
 
 const ACCEPTED_MIMES: LibraryMime[] = [
@@ -80,6 +82,8 @@ function uploadProblem(file: File): string | null {
 
 export function LibraryPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: "files" | "quizzes" = searchParams.get("tab") === "quizzes" ? "quizzes" : "files";
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -106,6 +110,8 @@ export function LibraryPage() {
       setLoading(false);
       return;
     }
+    // The Quizzes tab loads its own list; skip the files request until Files is opened.
+    if (tab !== "files") return;
     let active = true;
     setLoading(true);
     setError("");
@@ -122,7 +128,7 @@ export function LibraryPage() {
     return () => {
       active = false;
     };
-  }, [user?.id, user?.role, search, scope, reload]);
+  }, [user?.id, user?.role, search, scope, reload, tab]);
 
   async function handleFiles(selectedFiles: FileList | File[]) {
     const filesToUpload = Array.from(selectedFiles);
@@ -218,9 +224,32 @@ export function LibraryPage() {
     <section className="library-page">
       <header className="library-heading">
         <h1>Library</h1>
-        <p>Files you add to boards are kept here.</p>
+        <p>
+          {tab === "quizzes"
+            ? "Saved quizzes are shared with every tutor and admin."
+            : "Files you add to boards are kept here."}
+        </p>
       </header>
 
+      <div aria-label="Library sections" className="library-scope-filter library-tabs" role="tablist">
+        {(["files", "quizzes"] as const).map((section) => (
+          <button
+            aria-selected={tab === section}
+            className={tab === section ? "active" : ""}
+            key={section}
+            onClick={() => setSearchParams(section === "quizzes" ? { tab: "quizzes" } : {}, { replace: true })}
+            role="tab"
+            type="button"
+          >
+            {section === "files" ? "Files" : "Quizzes"}
+          </button>
+        ))}
+      </div>
+
+      {tab === "quizzes" ? (
+        <LibraryQuizzes layout="page" />
+      ) : (
+      <>
       <input
         accept="application/pdf,image/png,image/jpeg,image/webp,image/gif"
         className="library-hidden-input"
@@ -377,6 +406,8 @@ export function LibraryPage() {
             );
           })}
         </div>
+      )}
+      </>
       )}
 
       {editingFile && (

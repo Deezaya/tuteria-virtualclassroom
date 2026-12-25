@@ -864,6 +864,19 @@ export type QuizRunResults = {
   status: "ready" | "active" | "ended";
   currentQuestion: number;
   showResults: boolean;
+  /** When the quiz was launched in the class. */
+  issuedAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  questionCount: number;
+  /** One row per student: score so far and, once every question is answered, when they finished. */
+  students: Array<{
+    participantId: string;
+    displayName: string;
+    score: number;
+    answeredCount: number;
+    completedAt: string | null;
+  }>;
   answeredCount: number;
   participantCount: number;
   questions: Array<{
@@ -979,6 +992,59 @@ export function getQuizResults(
 ): Promise<{ results: QuizRunResults }> {
   return request(
     `/sessions/${encodeURIComponent(sessionId)}/quizzes/${encodeURIComponent(runId)}/results`,
+  );
+}
+
+/** A quiz saved to the shared Library (any tutor or admin can use it). */
+export type LibraryQuizSummary = {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: { id: string; name: string } | null;
+  questionCount: number;
+};
+
+export type LibraryQuiz = LibraryQuizSummary & {
+  questions: Array<QuizQuestionInput & { id: string; position: number; explanation: string | null }>;
+};
+
+export function getLibraryQuizzes(): Promise<{ quizzes: LibraryQuizSummary[] }> {
+  return request("/saved-quizzes");
+}
+
+export function getLibraryQuiz(quizId: string): Promise<{ quiz: LibraryQuiz }> {
+  return request(`/saved-quizzes/${encodeURIComponent(quizId)}`);
+}
+
+export function createLibraryQuiz(input: QuizInput): Promise<{ quiz: LibraryQuizSummary }> {
+  return request("/saved-quizzes", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateLibraryQuiz(
+  quizId: string,
+  input: QuizInput,
+): Promise<{ quiz: LibraryQuizSummary }> {
+  return request(`/saved-quizzes/${encodeURIComponent(quizId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteLibraryQuiz(quizId: string): Promise<{ deleted: boolean }> {
+  return request(`/saved-quizzes/${encodeURIComponent(quizId)}`, { method: "DELETE" });
+}
+
+export function launchLibraryQuiz(
+  sessionId: string,
+  quizId: string,
+): Promise<{ run: { id: string; sessionId: string } }> {
+  return request(
+    `/sessions/${encodeURIComponent(sessionId)}/saved-quizzes/${encodeURIComponent(quizId)}/launch`,
+    { method: "POST" },
   );
 }
 

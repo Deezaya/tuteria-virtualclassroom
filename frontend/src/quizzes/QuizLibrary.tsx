@@ -11,6 +11,7 @@ import {
   type QuizQuestionInput,
   type SavedQuiz,
 } from "../api/client";
+import { QuizShareActions } from "./QuizShareActions";
 
 type Props = {
   spaceId: string;
@@ -365,6 +366,7 @@ export function QuizLibrary({ spaceId, sessionId, onRunChanged }: Props) {
               </fieldset>
             ))}
           </div>
+          <QuizShareActions disabled={busy} quiz={draft} suggestedTitle={aiTopic.trim() || draft.title} />
           <div className="quiz-editor-footer">
             <button
               disabled={draft.questions.length >= 50}
@@ -401,6 +403,7 @@ export function QuizLibrary({ spaceId, sessionId, onRunChanged }: Props) {
                 <button disabled={busy} onClick={() => void duplicateQuiz(quiz)} type="button">Duplicate</button>
                 <button disabled={busy} onClick={() => void removeQuiz(quiz)} type="button">Delete</button>
               </div>
+              <QuizShareActions disabled={busy} quiz={quiz} />
             </li>
           ))}
         </ul>

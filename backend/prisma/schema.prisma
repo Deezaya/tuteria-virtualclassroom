@@ -53,6 +53,7 @@ model User {
   spaces         Space[]
   participants   Participant[]
   createdQuizzes Quiz[]   @relation("QuizCreator")
+  savedQuizzes   SavedQuiz[] @relation("SavedQuizCreator")
   libraryFiles   LibraryFile[]
 
   @@map("users")
@@ -291,6 +292,36 @@ model QuizAnswer {
   @@unique([runId, questionIndex, participantId])
   @@index([runId, questionIndex])
   @@map("quiz_answers")
+}
+
+// A reusable quiz in the shared Library. Every tutor and admin can see, edit, launch and
+// delete it. It is only a template: launching copies its questions into a QuizRun
+// snapshot, so editing it never changes a run in progress or past results.
+model SavedQuiz {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title       String
+  createdById String?             @db.Uuid
+  createdBy   User?               @relation("SavedQuizCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  questions   SavedQuizQuestion[]
+
+  @@index([createdAt])
+  @@map("saved_quizzes")
+}
+
+model SavedQuizQuestion {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  savedQuizId String    @db.Uuid
+  savedQuiz   SavedQuiz @relation(fields: [savedQuizId], references: [id], onDelete: Cascade)
+  position    Int
+  question    String
+  options     String[]
+  answerIndex Int
+  explanation String?
+
+  @@unique([savedQuizId, position])
+  @@map("saved_quiz_questions")
 }
 
 // One row (id "default") holding the organisation-wide "All spaces" settings.

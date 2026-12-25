@@ -19,7 +19,7 @@ export const quizInputSchema = z.object({
   questions: z.array(questionSchema).min(1).max(50),
 });
 
-const questionSnapshotSchema = z.array(z.object({
+export const questionSnapshotSchema = z.array(z.object({
   question: z.string(),
   options: z.tuple([z.string(), z.string(), z.string(), z.string()]),
   answerIndex: z.number().int().min(0).max(3),
@@ -398,6 +398,9 @@ export async function getQuizResults(sessionId: string, runId: string) {
       currentQuestion: true,
       showResults: true,
       questionsSnapshot: true,
+      createdAt: true,
+      startedAt: true,
+      endedAt: true,
       session: {
         select: {
           participants: {
@@ -431,12 +434,63 @@ export async function getQuizResults(sessionId: string, runId: string) {
   if (!run) return null;
 
   const questions = readSnapshot(run.questionsSnapshot);
+
+  // One row per student: everyone admitted now, plus anyone who answered and has since left.
+  // Score and completion time come from the answers already loaded above (no extra query).
+  type StudentRow = {
+    participantId: string;
+    displayName: string;
+    score: number;
+    answeredCount: number;
+    lastAnsweredAt: Date | null;
+  };
+  const students = new Map<string, StudentRow>();
+  for (const participant of run.session.participants) {
+    students.set(participant.id, {
+      participantId: participant.id,
+      displayName: participant.displayName ??
+        (participant.classRole === "guest" ? "Guest" : "Participant"),
+      score: 0,
+      answeredCount: 0,
+      lastAnsweredAt: null,
+    });
+  }
+  for (const answer of run.answers) {
+    const student = students.get(answer.participantId) ?? {
+      participantId: answer.participantId,
+      displayName: answer.participant.user?.name ??
+        answer.participant.displayName ??
+        (answer.participant.classRole === "guest" ? "Guest" : "Participant"),
+      score: 0,
+      answeredCount: 0,
+      lastAnsweredAt: null,
+    };
+    student.answeredCount += 1;
+    if (answer.isCorrect) student.score += 1;
+    if (!student.lastAnsweredAt || answer.submittedAt > student.lastAnsweredAt) {
+      student.lastAnsweredAt = answer.submittedAt;
+    }
+    students.set(answer.participantId, student);
+  }
+
   return {
     id: run.id,
     title: run.title,
     status: run.status,
     currentQuestion: run.currentQuestion,
     showResults: run.showResults,
+    // When the quiz was issued (launched), started and ended.
+    issuedAt: run.createdAt,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    questionCount: questions.length,
+    students: [...students.values()]
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .map(({ lastAnsweredAt, ...student }) => ({
+        ...student,
+        // Finished = answered every question; the time is their last answer.
+        completedAt: student.answeredCount >= questions.length ? lastAnsweredAt : null,
+      })),
     answeredCount: new Set(run.answers.map((answer) => answer.participantId)).size,
     participantCount: run.session.participants.length,
     questions: questions.map((question, questionIndex) => {

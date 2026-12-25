@@ -10,6 +10,7 @@ import {
   type GeneratedQuiz,
   type LearningResourceKind,
 } from "../api/client";
+import { QuizShareActions } from "../quizzes/QuizShareActions";
 
 export type AiAssistantKind = "learning-resource" | "quiz" | "image";
 
@@ -84,22 +85,6 @@ function SafeMarkdown({ markdown }: { markdown: string }) {
   }
 
   return <div className="ai-assistant-markdown">{blocks}</div>;
-}
-
-function quizCopyText(quiz: GeneratedQuiz): string {
-  return [
-    quiz.title,
-    "",
-    ...quiz.questions.flatMap((question, index) => [
-      `${index + 1}. ${question.question}`,
-      ...question.options.map((option, optionIndex) =>
-        `${String.fromCharCode(65 + optionIndex)}. ${option}`,
-      ),
-      `Answer: ${String.fromCharCode(65 + question.answerIndex)}. ${question.options[question.answerIndex]}`,
-      `Explanation: ${question.explanation}`,
-      "",
-    ]),
-  ].join("\n");
 }
 
 function downloadImage(image: GeneratedPng): void {
@@ -248,7 +233,11 @@ export function AiAssistant({ kind, onClose, onAddImage }: Props) {
                     </article>
                   ))}
                 </div>
-                <div className="ai-assistant-result-actions">
+                <QuizShareActions
+                  buttonClassName="ai-assistant-secondary"
+                  quiz={result.quiz}
+                  suggestedTitle={topic}
+                >
                   <button
                     aria-expanded={showAnswers}
                     className="ai-assistant-secondary"
@@ -257,11 +246,7 @@ export function AiAssistant({ kind, onClose, onAddImage }: Props) {
                   >
                     {showAnswers ? "Hide answers" : "Show answers"}
                   </button>
-                  <button className="ai-assistant-secondary" onClick={() => void copyResult(quizCopyText(result.quiz))} type="button">
-                    {copied ? <Check aria-hidden="true" size={16} /> : <Clipboard aria-hidden="true" size={16} />}
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                </div>
+                </QuizShareActions>
               </>
             )}
 

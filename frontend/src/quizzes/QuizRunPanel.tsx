@@ -11,6 +11,26 @@ import {
   type ClassRole,
 } from "../api/client";
 
+function formatTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(date);
+}
+
+function formatDateTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(date);
+}
+
 type Props = {
   sessionId: string;
   classRole: ClassRole;
@@ -111,6 +131,9 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion }: Props) {
               {run.status === "ready" ? "READY TO START" : `QUESTION ${run.currentQuestion + 1} OF ${run.questionCount}`}
             </span>
             <h2>{run.title}</h2>
+            {isHost && results?.issuedAt && (
+              <p className="quiz-run-issued">Issued {formatDateTime(results.issuedAt)}</p>
+            )}
           </div>
           {isHost && (
             <span className="quiz-live-count">
@@ -230,6 +253,26 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion }: Props) {
                   </button>
                 </div>
                 <div className="quiz-live-results">
+                  <h3>Students</h3>
+                  {results && results.students.length > 0 ? (
+                    <ul className="quiz-student-results">
+                      {results.students.map((student) => (
+                        <li key={student.participantId}>
+                          <span className="quiz-student-name">{student.displayName}</span>
+                          <span className="quiz-student-score">
+                            {student.score} / {results.questionCount}
+                          </span>
+                          <span className={`quiz-student-status${student.completedAt ? " done" : ""}`}>
+                            {student.completedAt
+                              ? `Completed ${formatTime(student.completedAt)}`
+                              : `Not finished · ${student.answeredCount} of ${results.questionCount} answered`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="quiz-student-empty">No students in the class yet.</span>
+                  )}
                   <h3>Live results</h3>
                   {results?.questions.map((question, questionIndex) => (
                     <section className="quiz-result-question" key={questionIndex}>

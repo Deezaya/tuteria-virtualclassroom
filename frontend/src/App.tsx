@@ -154,6 +154,7 @@ import {
 import { AiAssistant, type AiAssistantKind } from "./ai/AiAssistant";
 import { QuizLibrary } from "./quizzes/QuizLibrary";
 import { QuizRunPanel } from "./quizzes/QuizRunPanel";
+import { LibraryQuizzes } from "./quizzes/LibraryQuizzes";
 import { LibraryPage } from "./library/LibraryPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { LibraryDocumentsPicker } from "./library/LibraryDocumentsPicker";
@@ -5462,6 +5463,13 @@ function RoomTestControls({
                   onRunChanged={() => setQuizRefreshVersion((version) => version + 1)}
                   sessionId={sessionId}
                   spaceId={spaceId}
+                />
+              </section>
+              <section className="classroom-resource-section">
+                <h3>QUIZ LIBRARY</h3>
+                <LibraryQuizzes
+                  onRunChanged={() => setQuizRefreshVersion((version) => version + 1)}
+                  sessionId={sessionId}
                 />
               </section>
             </div>
