@@ -23,6 +23,26 @@ import { TutorResultsTable } from "./TutorResultsTable";
 import { formatDuration, useServerClock } from "./useServerClock";
 import { WholeQuiz } from "./WholeQuiz";
 
+function formatTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(date);
+}
+
+function formatDateTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : new Intl.DateTimeFormat(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(date);
+}
+
 type Props = {
   sessionId: string;
   classRole: ClassRole;
@@ -62,16 +82,26 @@ function withAnswer(results: QuizRunResults, answer: QuizAnswerEvent): QuizRunRe
   const own = questions.flatMap((question) => question.answers.filter((existing) => existing.participantId === answer.participantId));
   const correct = own.filter((existing) => existing.isCorrect).length;
   const known = results.students.some((student) => student.participantId === answer.participantId);
+  // Answering the last question completes the quiz for that student, at the time of that answer.
+  const completedNow = own.length >= questions.length ? answer.submittedAt : null;
   const students = known
     ? results.students.map((student) =>
         student.participantId === answer.participantId
-          ? { ...student, correct, wrong: own.length - correct }
+          ? {
+              ...student,
+              correct,
+              wrong: own.length - correct,
+              answeredCount: own.length,
+              completedAt: student.completedAt ?? completedNow,
+            }
           : student)
     : [
         ...results.students,
         {
           participantId: answer.participantId,
           displayName: answer.displayName,
+          answeredCount: own.length,
+          completedAt: completedNow,
           correct,
           wrong: own.length - correct,
           timedOut: 0,
@@ -366,6 +396,9 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
           <div>
             <span className="quiz-run-eyebrow">{eyebrow}</span>
             <h2>{run.title}</h2>
+            {isHost && results?.issuedAt && (
+              <p className="quiz-run-issued">Issued {formatDateTime(results.issuedAt)}</p>
+            )}
           </div>
           {isHost && (
             <span className="quiz-live-count">
@@ -486,6 +519,7 @@ function TimedRunView({
         </button>
       </div>
       <TutorResultsTable results={results} />
+      <StudentCompletion results={results} />
       <LiveResults results={results} />
     </div>
   );
@@ -524,6 +558,7 @@ function EndedRunView({
             {isHost ? (
               <>
                 <TutorResultsTable results={results} />
+                <StudentCompletion results={results} />
                 <LiveResults results={results} title="Answers" />
               </>
             ) : (
@@ -693,10 +728,38 @@ function UntimedRunView({
             </button>
           </div>
           <TutorResultsTable results={results} />
+          <StudentCompletion results={results} />
           <LiveResults results={results} />
         </div>
       )}
     </>
+  );
+}
+
+/** Each student's score and when they completed the quiz ("Completed 10:42" or "Not finished"). Tutors only. */
+function StudentCompletion({ results }: { results: QuizRunResults | null }) {
+  if (!results || results.students.length === 0) return null;
+  return (
+    <div className="quiz-live-results">
+      <h3>Students</h3>
+      <ul className="quiz-student-results">
+        {results.students.map((student) => (
+          <li key={student.participantId}>
+            <span className="quiz-student-name">{student.displayName}</span>
+            <span className="quiz-student-score">
+              {student.correct} / {student.total}
+            </span>
+            <span className={`quiz-student-status${student.completedAt ? " done" : ""}`}>
+              {student.completedAt
+                ? `Completed ${formatTime(student.completedAt)}`
+                : student.status === "not-started"
+                  ? "Not started"
+                  : `Not finished · ${student.answeredCount} of ${student.total} answered`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

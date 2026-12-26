@@ -958,6 +958,8 @@ export async function getQuizResults(sessionId: string, runId: string) {
     where: { id: runId, sessionId },
     select: {
       ...runSelect,
+      // When the quiz was issued (launched) in the class.
+      createdAt: true,
       session: {
         select: {
           participants: {
@@ -1012,9 +1014,18 @@ export async function getQuizResults(sessionId: string, runId: string) {
       finishedAt: finishedAt.get(participantId) ?? null,
     }, now);
     const count = (outcome: QuestionOutcome) => evaluation.outcomes.filter((value) => value === outcome).length;
+    const answers = found.answers.filter((answer) => answer.participantId === participantId);
+    const lastAnswerAt = answers.reduce<Date | null>(
+      (latest, answer) => (!latest || answer.submittedAt > latest ? answer.submittedAt : latest),
+      null,
+    );
     return {
       participantId,
       displayName,
+      answeredCount: answers.length,
+      // Completed = handed in (whole-quiz timer) or answered every question; the time is when.
+      completedAt: finishedAt.get(participantId) ??
+        (answers.length >= questions.length ? lastAnswerAt : null),
       correct: count("correct"),
       wrong: count("wrong"),
       timedOut: count("timed-out"),
@@ -1034,6 +1045,11 @@ export async function getQuizResults(sessionId: string, runId: string) {
     status: run.status,
     currentQuestion: run.currentQuestion,
     showResults: run.showResults,
+    // When the quiz was issued (launched), started and ended.
+    issuedAt: found.createdAt,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    questionCount: questions.length,
     timer: timerInfo(run),
     answeredCount: new Set(found.answers.map((answer) => answer.participantId)).size,
     participantCount: found.session.participants.length,

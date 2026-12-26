@@ -5569,6 +5569,7 @@ function RoomTestControls({
             kind={aiAssistantKind}
             onAddImage={(file) => boardActions?.importFile(file)}
             onClose={() => setAiAssistantKind(null)}
+            spaceId={spaceId}
           />
         )}
 

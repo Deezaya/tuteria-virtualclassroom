@@ -971,6 +971,11 @@ export type QuizRunResults = {
   status: "ready" | "active" | "ended";
   currentQuestion: number;
   showResults: boolean;
+  /** When the quiz was launched in the class. */
+  issuedAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  questionCount: number;
   timer: QuizTimerInfo;
   answeredCount: number;
   participantCount: number;
@@ -978,6 +983,9 @@ export type QuizRunResults = {
   students: Array<{
     participantId: string;
     displayName: string;
+    answeredCount: number;
+    /** When they handed in or answered the last question; null until then. */
+    completedAt: string | null;
     correct: number;
     wrong: number;
     timedOut: number;

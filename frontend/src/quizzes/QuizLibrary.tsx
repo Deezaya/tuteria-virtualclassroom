@@ -11,6 +11,7 @@ import {
   type QuizQuestionInput,
   type SavedQuiz,
 } from "../api/client";
+import { CLASS_QUIZ_SAVED_EVENT } from "./quizText";
 
 type Props = {
   spaceId: string;
@@ -60,6 +61,17 @@ export function QuizLibrary({ spaceId, sessionId, onRunChanged }: Props) {
 
   useEffect(() => {
     void loadQuizzes();
+  }, [spaceId]);
+
+  // An AI quiz saved with "Save as Quiz" joins this list straight away, only in its own space.
+  useEffect(() => {
+    const onSaved = (event: Event) => {
+      const detail = (event as CustomEvent<{ spaceId: string; quiz: SavedQuiz }>).detail;
+      if (!detail?.quiz?.id || detail.spaceId !== spaceId) return;
+      setQuizzes((current) => [detail.quiz, ...current.filter((quiz) => quiz.id !== detail.quiz.id)]);
+    };
+    window.addEventListener(CLASS_QUIZ_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(CLASS_QUIZ_SAVED_EVENT, onSaved);
   }, [spaceId]);
 
   function startNewQuiz() {

@@ -6,15 +6,20 @@ import {
   createAiImage,
   createAiQuiz,
   createLearningResource,
+  createSpaceQuiz,
   type GeneratedPng,
   type GeneratedQuiz,
   type LearningResourceKind,
 } from "../api/client";
+import { QuizShareActions } from "../quizzes/QuizShareActions";
+import { CLASS_QUIZ_SAVED_EVENT } from "../quizzes/quizText";
 
 export type AiAssistantKind = "learning-resource" | "quiz" | "image";
 
 type Props = {
   kind: AiAssistantKind;
+  /** The class's space: "Save as Quiz" saves into this space's quizzes only. */
+  spaceId: string;
   onClose: () => void;
   onAddImage: (file: File) => void;
 };
@@ -86,22 +91,6 @@ function SafeMarkdown({ markdown }: { markdown: string }) {
   return <div className="ai-assistant-markdown">{blocks}</div>;
 }
 
-function quizCopyText(quiz: GeneratedQuiz): string {
-  return [
-    quiz.title,
-    "",
-    ...quiz.questions.flatMap((question, index) => [
-      `${index + 1}. ${question.question}`,
-      ...question.options.map((option, optionIndex) =>
-        `${String.fromCharCode(65 + optionIndex)}. ${option}`,
-      ),
-      `Answer: ${String.fromCharCode(65 + question.answerIndex)}. ${question.options[question.answerIndex]}`,
-      `Explanation: ${question.explanation}`,
-      "",
-    ]),
-  ].join("\n");
-}
-
 function downloadImage(image: GeneratedPng): void {
   const anchor = document.createElement("a");
   anchor.href = `data:${image.mimeType};base64,${image.data}`;
@@ -118,7 +107,7 @@ function imageFile(image: GeneratedPng): File {
   return new File([bytes], "ai-generated.png", { type: image.mimeType });
 }
 
-export function AiAssistant({ kind, onClose, onAddImage }: Props) {
+export function AiAssistant({ kind, spaceId, onClose, onAddImage }: Props) {
   const [resourceKind, setResourceKind] = useState<LearningResourceKind>("lesson notes");
   const [topic, setTopic] = useState("");
   const [classLevel, setClassLevel] = useState("");
@@ -248,7 +237,16 @@ export function AiAssistant({ kind, onClose, onAddImage }: Props) {
                     </article>
                   ))}
                 </div>
-                <div className="ai-assistant-result-actions">
+                <QuizShareActions
+                  buttonClassName="ai-assistant-secondary"
+                  onSave={async (input) => {
+                    const { quiz } = await createSpaceQuiz(spaceId, input);
+                    window.dispatchEvent(new CustomEvent(CLASS_QUIZ_SAVED_EVENT, { detail: { spaceId, quiz } }));
+                  }}
+                  quiz={result.quiz}
+                  savedMessage="Saved to this class's quizzes. Launch it from Resources → Quizzes."
+                  suggestedTitle={topic}
+                >
                   <button
                     aria-expanded={showAnswers}
                     className="ai-assistant-secondary"
@@ -257,11 +255,7 @@ export function AiAssistant({ kind, onClose, onAddImage }: Props) {
                   >
                     {showAnswers ? "Hide answers" : "Show answers"}
                   </button>
-                  <button className="ai-assistant-secondary" onClick={() => void copyResult(quizCopyText(result.quiz))} type="button">
-                    {copied ? <Check aria-hidden="true" size={16} /> : <Clipboard aria-hidden="true" size={16} />}
-                    {copied ? "Copied" : "Copy"}
-                  </button>
-                </div>
+                </QuizShareActions>
               </>
             )}
 
