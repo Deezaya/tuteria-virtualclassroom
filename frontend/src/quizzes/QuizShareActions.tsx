@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BookmarkPlus, Check, Clipboard, LoaderCircle } from "lucide-react";
-import { createLibraryQuiz } from "../api/client";
+import type { QuizInput } from "../api/client";
 import {
   copyText,
-  LIBRARY_QUIZ_SAVED_EVENT,
   quizInputFrom,
   quizPlainText,
   quizProblem,
@@ -18,22 +17,25 @@ type Props = {
   /** Button look: the AI assistant's larger buttons, or the compact quiz-panel ones. */
   buttonClassName?: string;
   disabled?: boolean;
-  /** Hide "Save as Quiz", e.g. in the Library's own editor. */
-  showSave?: boolean;
+  /** Saves the quiz (one request). Without it there is no "Save as Quiz" button. */
+  onSave?: (input: QuizInput) => Promise<void>;
+  /** Shown after a successful save. */
+  savedMessage?: string;
   /** Extra buttons shown first in the same row (e.g. "Show answers"). */
   children?: ReactNode;
 };
 
 /**
  * "Copy" puts the quiz on the clipboard as plain text. "Save as Quiz" asks for a
- * title and saves a copy to the shared Library (one request).
+ * title and saves it with `onSave` (one request).
  */
 export function QuizShareActions({
   quiz,
   suggestedTitle,
   buttonClassName = "quiz-share-button",
   disabled = false,
-  showSave = true,
+  onSave,
+  savedMessage = "Saved.",
   children,
 }: Props) {
   const [copied, setCopied] = useState(false);
@@ -79,13 +81,13 @@ export function QuizShareActions({
     setSaving(true);
     setError("");
     try {
-      const result = await createLibraryQuiz(input);
-      window.dispatchEvent(new CustomEvent(LIBRARY_QUIZ_SAVED_EVENT, { detail: result.quiz }));
+      if (!onSave) return;
+      await onSave(input);
       setSaveOpen(false);
       setSaved(true);
       later(() => setSaved(false));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save this quiz to the Library.");
+      setError(cause instanceof Error ? cause.message : "Could not save this quiz.");
     } finally {
       setSaving(false);
     }
@@ -99,13 +101,13 @@ export function QuizShareActions({
           {copied ? <Check aria-hidden="true" size={15} /> : <Clipboard aria-hidden="true" size={15} />}
           {copied ? "Copied" : "Copy"}
         </button>
-        {showSave && (
+        {onSave && (
           <button
             aria-expanded={saveOpen}
             className={buttonClassName}
             disabled={disabled || saving}
             onClick={() => (saveOpen ? setSaveOpen(false) : openSave())}
-            title="Save a copy to the shared Library"
+            title="Save to this class's quizzes"
             type="button"
           >
             <BookmarkPlus aria-hidden="true" size={15} />
@@ -115,7 +117,7 @@ export function QuizShareActions({
       </div>
 
       {saveOpen && (
-        <div className="quiz-share-save" role="group" aria-label="Save to Library">
+        <div className="quiz-share-save" role="group" aria-label="Save as Quiz">
           <label>
             Quiz title
             <input
@@ -144,7 +146,7 @@ export function QuizShareActions({
             </button>
             <button className="quiz-share-confirm" disabled={saving || !title.trim()} onClick={() => void save()} type="button">
               {saving && <LoaderCircle aria-hidden="true" className="quiz-share-spinner" size={14} />}
-              {saving ? "Saving…" : "Save to Library"}
+              {saving ? "Saving…" : "Save quiz"}
             </button>
           </div>
         </div>
@@ -152,7 +154,7 @@ export function QuizShareActions({
 
       {saved && (
         <p className="quiz-share-success" role="status">
-          <Check aria-hidden="true" size={14} /> Saved to the Library.
+          <Check aria-hidden="true" size={14} /> {savedMessage}
         </p>
       )}
       {error && <p className="quiz-share-error" role="alert">{error}</p>}

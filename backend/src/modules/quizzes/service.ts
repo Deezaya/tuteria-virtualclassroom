@@ -30,7 +30,7 @@ export const quizInputSchema = z.object({
   questions: z.array(questionSchema).min(1).max(50),
 });
 
-export const questionSnapshotSchema = z.array(z.object({
+const questionSnapshotSchema = z.array(z.object({
   question: z.string(),
   options: z.tuple([z.string(), z.string(), z.string(), z.string()]),
   answerIndex: z.number().int().min(0).max(3),

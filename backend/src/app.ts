@@ -23,7 +23,6 @@ import { sessionRoutes } from "./modules/sessions/routes.js";
 import { sessionFeatureRoutes } from "./modules/session-features/routes.js";
 import { spaceRoutes } from "./modules/spaces/routes.js";
 import { libraryRoutes } from "./modules/library/routes.js";
-import { savedQuizRoutes } from "./modules/saved-quizzes/routes.js";
 import { settingsRoutes } from "./modules/settings/routes.js";
 import { registerAuthDecorators } from "./plugins/auth.js";
 
@@ -122,7 +121,6 @@ export function buildApp() {
   app.register(aiRoutes);
   app.register(quizRoutes);
   app.register(libraryRoutes);
-  app.register(savedQuizRoutes);
   app.register(settingsRoutes);
   app.register(sessionRoutes);
   app.register(sessionFeatureRoutes);

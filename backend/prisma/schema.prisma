@@ -341,9 +341,10 @@ model QuizAnswer {
   @@map("quiz_answers")
 }
 
-// A reusable quiz in the shared Library. Every tutor and admin can see, edit, launch and
-// delete it. It is only a template: launching copies its questions into a QuizRun
-// snapshot, so editing it never changes a run in progress or past results.
+// NO LONGER USED BY THE APP. SavedQuiz and SavedQuizQuestion were the shared quiz Library,
+// which was removed (saved quizzes now belong to a space: see Quiz). The tables
+// saved_quizzes and saved_quiz_questions stay in the database, unused, because migration
+// 20261225120000_add_saved_quizzes was already applied. No code reads or writes them.
 model SavedQuiz {
   id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   title       String

@@ -77,5 +77,8 @@ export async function copyText(text: string): Promise<void> {
   if (!copied) throw new Error("Copy is not available in this browser.");
 }
 
-/** Fired after a quiz is saved, so an open Library list can show it without reloading. */
-export const LIBRARY_QUIZ_SAVED_EVENT = "tuteria:library-quiz-saved";
+/**
+ * Fired after "Save as Quiz" saves an AI quiz into a class space, with { spaceId, quiz }.
+ * That space's open quiz list adds it without another request; other spaces ignore it.
+ */
+export const CLASS_QUIZ_SAVED_EVENT = "tuteria:class-quiz-saved";

@@ -620,14 +620,3 @@
     animation-duration: 2s;
   }
 }
-
-/* Files | Quizzes switch at the top of the Library page. */
-.library-tabs {
-  margin-bottom: 20px;
-}
-
-.library-tabs button {
-  min-width: 86px;
-  min-height: 34px;
-  font-size: 12px;
-}

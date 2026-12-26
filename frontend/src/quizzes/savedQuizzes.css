@@ -1,4 +1,4 @@
-/* Copy / Save as Quiz buttons and the shared Library quiz list. Uses the brand colours from styles.css. */
+/* Copy / Save as Quiz on the AI quiz result, and the live quiz panel's Students list. Uses the brand colours from styles.css. */
 
 .quiz-share {
   display: grid;
@@ -138,157 +138,12 @@
   }
 }
 
-/* Inside a class quiz card the share row sits under the other actions. */
-.quiz-saved-card .quiz-share-button {
-  min-height: 30px;
-  padding: 4px 8px;
-  font-size: 10px;
-}
-
-/* --- Library quizzes --- */
-
-.library-quizzes {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-
-.library-quiz-hint {
-  margin: 0;
-  color: #78869c;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.library-quiz-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.library-quiz-card strong {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.library-quiz-card .quiz-saved-actions button,
-.library-quiz-editor .quiz-editor-footer > button,
-.library-quiz-editor .quiz-question-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.library-quiz-card .quiz-saved-actions .library-quiz-launch {
-  border-color: var(--brand-blue);
-  background: var(--brand-blue);
-  color: #fff;
-}
-
-.library-quiz-card .quiz-saved-actions .library-quiz-delete:hover:not(:disabled) {
-  border-color: var(--brand-error);
-  color: var(--brand-error);
-}
-
-.library-quiz-loading {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.library-quiz-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.library-quiz-error button {
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  background: #fff;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 650;
-}
-
-.library-quiz-editor .quiz-editor-footer {
-  align-items: flex-start;
-}
-
-/* The Library page has more room than the class Resources panel. */
-.library-quizzes.is-page {
-  gap: 14px;
-}
-
-.library-quizzes.is-page .library-quiz-hint,
-.library-quizzes.is-page .quiz-library-empty,
-.library-quizzes.is-page .quiz-error,
-.library-quizzes.is-page .quiz-share-success {
-  font-size: 13px;
-}
-
-.library-quizzes.is-page .library-quiz-list {
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px;
-}
-
-.library-quizzes.is-page .library-quiz-card {
-  align-content: space-between;
-  padding: 16px;
-  border-radius: 14px;
-}
-
-.library-quizzes.is-page .library-quiz-card strong {
-  font-size: 15px;
-}
-
-.library-quizzes.is-page .library-quiz-card span {
-  font-size: 12px;
-}
-
-.library-quizzes.is-page .quiz-saved-actions button {
-  min-height: 34px;
-  padding: 6px 11px;
-  font-size: 12px;
-}
-
-.library-quizzes.is-page .quiz-editor {
-  max-width: 760px;
-  padding: 16px;
-}
-
-.library-quizzes.is-page .quiz-editor label,
-.library-quizzes.is-page .quiz-editor input:not([type="radio"]),
-.library-quizzes.is-page .quiz-editor textarea {
-  font-size: 13px;
-}
-
 @media (max-width: 520px) {
-  .library-quizzes.is-page .library-quiz-list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /* Bigger targets and no zoom-on-focus on phones. */
-  .library-quizzes .quiz-editor input:not([type="radio"]),
-  .library-quizzes .quiz-editor textarea {
-    font-size: 16px;
-  }
-
-  .library-quizzes .quiz-saved-actions button,
+  /* Bigger targets on phones. */
   .quiz-share-button {
     min-height: 38px;
   }
 }
-
 
 /* Live quiz panel (host): issue date and one row per student with score and completion time. */
 .quiz-run-issued {

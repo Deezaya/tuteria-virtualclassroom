@@ -6,16 +6,20 @@ import {
   createAiImage,
   createAiQuiz,
   createLearningResource,
+  createSpaceQuiz,
   type GeneratedPng,
   type GeneratedQuiz,
   type LearningResourceKind,
 } from "../api/client";
 import { QuizShareActions } from "../quizzes/QuizShareActions";
+import { CLASS_QUIZ_SAVED_EVENT } from "../quizzes/quizText";
 
 export type AiAssistantKind = "learning-resource" | "quiz" | "image";
 
 type Props = {
   kind: AiAssistantKind;
+  /** The class's space: "Save as Quiz" saves into this space's quizzes only. */
+  spaceId: string;
   onClose: () => void;
   onAddImage: (file: File) => void;
 };
@@ -103,7 +107,7 @@ function imageFile(image: GeneratedPng): File {
   return new File([bytes], "ai-generated.png", { type: image.mimeType });
 }
 
-export function AiAssistant({ kind, onClose, onAddImage }: Props) {
+export function AiAssistant({ kind, spaceId, onClose, onAddImage }: Props) {
   const [resourceKind, setResourceKind] = useState<LearningResourceKind>("lesson notes");
   const [topic, setTopic] = useState("");
   const [classLevel, setClassLevel] = useState("");
@@ -235,7 +239,12 @@ export function AiAssistant({ kind, onClose, onAddImage }: Props) {
                 </div>
                 <QuizShareActions
                   buttonClassName="ai-assistant-secondary"
+                  onSave={async (input) => {
+                    const { quiz } = await createSpaceQuiz(spaceId, input);
+                    window.dispatchEvent(new CustomEvent(CLASS_QUIZ_SAVED_EVENT, { detail: { spaceId, quiz } }));
+                  }}
                   quiz={result.quiz}
+                  savedMessage="Saved to this class's quizzes. Launch it from Resources → Quizzes."
                   suggestedTitle={topic}
                 >
                   <button
