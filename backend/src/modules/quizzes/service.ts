@@ -429,6 +429,23 @@ export type StudentProgress = {
 
 const NO_PROGRESS: StudentProgress = { answers: [], opens: [], finishedAt: null };
 
+/**
+ * When a student completed a quiz: when they handed it in (whole-quiz timer), otherwise when they
+ * answered its last question. Null if they have not answered every question. Used by the live
+ * quiz panel and the Quiz results page, so both show the same time.
+ */
+export function completionTime(
+  progress: { answers: ReadonlyArray<{ submittedAt: Date }>; finishedAt: Date | null },
+  questionCount: number,
+): Date | null {
+  if (progress.finishedAt) return progress.finishedAt;
+  if (progress.answers.length < questionCount) return null;
+  return progress.answers.reduce<Date | null>(
+    (latest, answer) => (!latest || answer.submittedAt > latest ? answer.submittedAt : latest),
+    null,
+  );
+}
+
 /** A student's progress rows, possibly for more than one run; see `progressFor`. */
 type ProgressRows = {
   answers: Array<AnswerRow & { runId: string }>;
@@ -1015,17 +1032,15 @@ export async function getQuizResults(sessionId: string, runId: string) {
     }, now);
     const count = (outcome: QuestionOutcome) => evaluation.outcomes.filter((value) => value === outcome).length;
     const answers = found.answers.filter((answer) => answer.participantId === participantId);
-    const lastAnswerAt = answers.reduce<Date | null>(
-      (latest, answer) => (!latest || answer.submittedAt > latest ? answer.submittedAt : latest),
-      null,
-    );
     return {
       participantId,
       displayName,
       answeredCount: answers.length,
       // Completed = handed in (whole-quiz timer) or answered every question; the time is when.
-      completedAt: finishedAt.get(participantId) ??
-        (answers.length >= questions.length ? lastAnswerAt : null),
+      completedAt: completionTime(
+        { answers, finishedAt: finishedAt.get(participantId) ?? null },
+        questions.length,
+      ),
       correct: count("correct"),
       wrong: count("wrong"),
       timedOut: count("timed-out"),

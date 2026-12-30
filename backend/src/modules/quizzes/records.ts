@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../db.js";
 import {
+  completionTime,
   evaluateStudent,
   participantName,
   readSnapshot,
@@ -43,6 +44,8 @@ type StudentRecord = {
   notAnswered: number;
   total: number;
   status: "finished" | "in-progress";
+  /** When they completed the quiz (handed in, or answered every question); null if not finished. */
+  completedAt: Date | null;
 };
 
 type AnswerRow = {
@@ -133,6 +136,8 @@ export async function listQuizRecords(viewer: Viewer, query: QuizRecordsQuery) {
         ...runSelect,
         sessionId: true,
         launchedById: true,
+        // When the quiz was issued (launched) in the class.
+        createdAt: true,
         session: { select: { endedAt: true, space: { select: { id: true, name: true } } } },
       },
     }),
@@ -266,6 +271,7 @@ export async function listQuizRecords(viewer: Viewer, query: QuizRecordsQuery) {
         notAnswered: count("not-answered"),
         total: questions.length,
         status: evaluation.done ? "finished" : "in-progress",
+        completedAt: completionTime(progress, questions.length),
       };
     }).sort((left, right) => right.correct - left.correct || left.name.localeCompare(right.name));
 
@@ -275,6 +281,7 @@ export async function listQuizRecords(viewer: Viewer, query: QuizRecordsQuery) {
       title: found.title,
       space: found.session.space,
       sessionId: found.sessionId,
+      issuedAt: found.createdAt,
       startedAt: found.startedAt,
       endedAt,
       status: endedAt ? ("ended" as const) : ("running" as const),

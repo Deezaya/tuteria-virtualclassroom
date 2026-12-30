@@ -17,31 +17,12 @@ import {
   type ClassRole,
 } from "../api/client";
 import { PerQuestionQuiz } from "./PerQuestionQuiz";
+import { formatDateTime, formatTime } from "./quizTimes";
 import { ClosingNote, QuizResult } from "./QuizResult";
 import { QuizTimerSetup } from "./QuizTimerSetup";
 import { TutorResultsTable } from "./TutorResultsTable";
 import { formatDuration, useServerClock } from "./useServerClock";
 import { WholeQuiz } from "./WholeQuiz";
-
-function formatTime(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? ""
-    : new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(date);
-}
-
-function formatDateTime(value: string): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? ""
-    : new Intl.DateTimeFormat(undefined, {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(date);
-}
 
 type Props = {
   sessionId: string;

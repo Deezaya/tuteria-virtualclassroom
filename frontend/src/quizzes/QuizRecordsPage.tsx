@@ -6,6 +6,7 @@ import {
   type QuizRecordStudent,
   type QuizRecordStudentOption,
 } from "../api/client";
+import { completionLabel, formatDateTime } from "./quizTimes";
 import { formatDuration } from "./useServerClock";
 
 function formatRecordDate(value: string): string {
@@ -191,7 +192,9 @@ export function QuizRecordsPage() {
                       {student ? (
                         <>
                           <span>{chosenName}</span>
-                          <strong>{mine ? `${mine.correct} / ${mine.total}` : "Not in this quiz"}</strong>
+                          <strong>
+                            {mine ? `${mine.correct} / ${mine.total} · ${completionLabel(mine.completedAt)}` : "Not in this quiz"}
+                          </strong>
                         </>
                       ) : (
                         <>
@@ -238,6 +241,7 @@ function RecordScores({ run, student }: { run: QuizRecord; student: string }) {
   const timed = run.timer.mode !== "none";
   return (
     <div className="attendance-panel quiz-record-panel">
+      <p className="quiz-record-issued">Issued {formatDateTime(run.issuedAt)}</p>
       {run.students.length === 0 ? (
         <p className="attendance-state">
           {student ? "This student was not in class while this quiz ran." : "No students were in class while this quiz ran."}
@@ -251,6 +255,7 @@ function RecordScores({ run, student }: { run: QuizRecord; student: string }) {
                 <tr>
                   <th scope="col">Student</th>
                   <th scope="col">Score</th>
+                  <th scope="col">Completed</th>
                   <th scope="col">Wrong</th>
                   {timed && <th scope="col">Time ran out</th>}
                   <th scope="col">Not answered</th>
@@ -265,6 +270,9 @@ function RecordScores({ run, student }: { run: QuizRecord; student: string }) {
                       {row.guest && <span className="quiz-record-guest">Guest</span>}
                     </th>
                     <td><strong>{row.correct}</strong> / {row.total}</td>
+                    <td className={row.completedAt ? "quiz-record-completed" : "quiz-record-unfinished"}>
+                      {completionLabel(row.completedAt)}
+                    </td>
                     <td>{row.wrong}</td>
                     {timed && <td>{row.timedOut}</td>}
                     <td>{row.notAnswered}</td>
