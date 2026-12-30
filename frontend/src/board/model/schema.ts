@@ -447,7 +447,7 @@ export function readLeading(value: unknown): Leading | null {
   if (typeof value !== "object" || value === null) return null;
   const { by, name } = value as Record<string, unknown>;
   if (typeof by !== "string" || !by) return null;
-  return { by, name: typeof name === "string" && name ? name.slice(0, 80) : "Tutor" };
+  return { by, name: typeof name === "string" && name ? name.slice(0, 80) : "Teacher" };
 }
 
 export function isPolygon(item: BoardItem): item is PolygonItem {

@@ -424,7 +424,7 @@ function YouTubePage({
     <section aria-label="Shared YouTube video" className="tb-shared-page tb-video-page">
       <div className="tb-video-page-frame">
         <div aria-label="YouTube video player" className="tb-video-player" ref={mountRef} />
-        {!canControl && <div aria-label="Playback controlled by the tutor" className="tb-video-player-shield" />}
+        {!canControl && <div aria-label="Playback controlled by the teacher" className="tb-video-player-shield" />}
         {error && <p className="tb-video-error" role="alert">{error}</p>}
         {!error && !ready && <p className="tb-video-loading">Loading video…</p>}
       </div>

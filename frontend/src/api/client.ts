@@ -666,6 +666,19 @@ export function joinSpace(token: string, name?: string): Promise<JoinResponse> {
   });
 }
 
+/**
+ * "Enter space" for its Admin or assigned Teacher: one request that opens the class if needed and
+ * lets them in. It uses the space id, so the guest invite link is never replaced.
+ */
+export function enterSpaceAsHost(spaceId: string): Promise<JoinResponse> {
+  return request<JoinResponse>(`/spaces/${encodeURIComponent(spaceId)}/join`, { method: "POST" }).then(
+    (result) => {
+      clearGuestToken();
+      return result;
+    },
+  );
+}
+
 export function getJoinStatus(): Promise<{
   status: JoinStatus;
   sessionId: string;

@@ -114,7 +114,7 @@ export function RemoteBrowserView({ sessionId, status, isPhone, onEnded }: Props
         <div className="classroom-remote-browser-stage" ref={stageRef} />
       ) : (
         <div className="classroom-remote-browser-gate">
-          <p>The tutor is showing a web page. It uses mobile data while you watch.</p>
+          <p>The teacher is showing a web page. It uses mobile data while you watch.</p>
           <button onClick={() => setWatching(true)} type="button">Watch the browser</button>
         </div>
       )}

@@ -28,8 +28,8 @@ const PERMISSION_ROWS: { key: PermissionKey; label: string; hint?: string }[] = 
 
 const RECORDING_HINTS: Record<RecordingMode, string> = {
   automatic:
-    "Automatic. Recording arms when the class opens and starts once a tutor and at least one student or guest have been in together for 10 seconds.",
-  manual: "Manual. A tutor starts and stops recording during the class.",
+    "Automatic. Recording arms when the class opens and starts once a teacher and at least one student or guest have been in together for 10 seconds.",
+  manual: "Manual. A teacher starts and stops recording during the class.",
 };
 
 function messageOf(error: unknown, fallback: string): string {
@@ -219,7 +219,7 @@ export function SettingsPage() {
     return (
       <section className="settings-page">
         <h1>Settings</h1>
-        <p className="settings-state" role="alert">Settings are available to tutors and admins.</p>
+        <p className="settings-state" role="alert">Settings are available to teachers and admins.</p>
       </section>
     );
   }
@@ -237,7 +237,7 @@ export function SettingsPage() {
     <section className="settings-page">
       <header className="settings-heading">
         <h1>Settings</h1>
-        <p>Defaults that apply when a class opens. Tutors can still change permissions during a class.</p>
+        <p>Defaults that apply when a class opens. Teachers can still change permissions during a class.</p>
       </header>
 
       <label className="settings-picker">
@@ -301,14 +301,14 @@ export function SettingsPage() {
           <div className="settings-card">
             <h2>Class defaults</h2>
             <SettingRow
-              description="Everyone follows the tutor's board, tab, pan and zoom when class starts."
+              description="Everyone follows the teacher's board, tab, pan and zoom when class starts."
               title="Leading Mode"
             >
               <span className="settings-soon">Coming soon</span>
             </SettingRow>
             <SettingRow
               custom={isCustom((s) => s.waitingRoom)}
-              description="Guests wait until the tutor lets them in. Signed-in students go straight in."
+              description="Guests wait until the teacher lets them in. Signed-in students go straight in."
               onReset={organisation ? () => update((s) => ({ ...s, waitingRoom: organisation.waitingRoom })) : undefined}
               title="Waiting room for guests"
             >
@@ -323,7 +323,7 @@ export function SettingsPage() {
           <div className="settings-card">
             <h2>Default permissions</h2>
             <p className="settings-card-note">
-              For students and guests. They also apply while no tutor is in the class.
+              For students and guests. They also apply while no teacher is in the class.
             </p>
             {PERMISSION_ROWS.map((row) => (
               <SettingRow

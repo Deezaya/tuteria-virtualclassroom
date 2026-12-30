@@ -34,7 +34,7 @@ const imageRequestSchema = z.object({
 
 const requireAiHostRole: preHandlerHookHandler = async (request, reply) => {
   if (getGuestTokenPayload(request)) {
-    await reply.code(403).send({ message: "AI tools are available to tutors and admins only." });
+    await reply.code(403).send({ message: "AI tools are available to teachers and admins only." });
     return;
   }
 
@@ -45,7 +45,7 @@ const requireAiHostRole: preHandlerHookHandler = async (request, reply) => {
       select: { classRole: true },
     });
     if (participant?.classRole === "guest" || participant?.classRole === "observer") {
-      await reply.code(403).send({ message: "AI tools are available to tutors and admins only." });
+      await reply.code(403).send({ message: "AI tools are available to teachers and admins only." });
       return;
     }
   }
@@ -54,7 +54,7 @@ const requireAiHostRole: preHandlerHookHandler = async (request, reply) => {
   if (reply.sent) return;
 
   if (!request.currentUser || !["admin", "tutor"].includes(request.currentUser.role)) {
-    await reply.code(403).send({ message: "AI tools are available to tutors and admins only." });
+    await reply.code(403).send({ message: "AI tools are available to teachers and admins only." });
   }
 };
 
@@ -70,7 +70,7 @@ async function runAiRequest<T>(
 ): Promise<T | FastifyReply> {
   const userId = request.currentUser?.id;
   if (!userId) {
-    return reply.code(403).send({ message: "AI tools are available to tutors and admins only." });
+    return reply.code(403).send({ message: "AI tools are available to teachers and admins only." });
   }
 
   request.log.info({ type, userId }, "AI assistant request");

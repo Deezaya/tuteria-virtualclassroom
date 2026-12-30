@@ -387,7 +387,7 @@ export const sessionFeatureRoutes: FastifyPluginAsync = async (app) => {
         const result = await loadSessionContext(request, params.data.sessionId);
         if (result.kind !== "ok") return respondWithContextError(reply, result.kind);
         if (!isHost(result.session.caller)) {
-          return reply.code(403).send({ message: "Only an admin or tutor can manage the timer" });
+          return reply.code(403).send({ message: "Only an admin or teacher can manage the timer" });
         }
 
         const serverNow = new Date();
@@ -470,7 +470,7 @@ export const sessionFeatureRoutes: FastifyPluginAsync = async (app) => {
         const result = await loadSessionContext(request, params.data.sessionId);
         if (result.kind !== "ok") return respondWithContextError(reply, result.kind);
         if (!isHost(result.session.caller)) {
-          return reply.code(403).send({ message: "Only an admin or tutor can manage the timer" });
+          return reply.code(403).send({ message: "Only an admin or teacher can manage the timer" });
         }
         const serverNow = new Date();
         const updated = await prisma.$executeRaw`
@@ -531,7 +531,7 @@ export const sessionFeatureRoutes: FastifyPluginAsync = async (app) => {
           return reply.code(403).send({ message: "You cannot raise a hand" });
         }
         if (targetId && (body.data.raised || targetId === caller.id || !isHost(caller))) {
-          return reply.code(403).send({ message: "Only a tutor can lower another participant's hand" });
+          return reply.code(403).send({ message: "Only a teacher can lower another participant's hand" });
         }
 
         const target = targetId

@@ -99,13 +99,13 @@ export const boardUploadRoutes: FastifyPluginAsync = async (app) => {
       const host = participant.classRole === "admin" || participant.classRole === "tutor";
       const permissions = readPermissions(participant.permissions);
       if (!host && !permissions.editing) {
-        return reply.code(403).send({ message: "Your tutor has turned off editing." });
+        return reply.code(403).send({ message: "Your teacher has turned off editing." });
       }
       if (body.data.kind === "pdf-page" && !host) {
-        return reply.code(403).send({ message: "Only tutors can add PDFs." });
+        return reply.code(403).send({ message: "Only teachers can add PDFs." });
       }
       if (body.data.kind === "image" && !host && !permissions.fileUploads) {
-        return reply.code(403).send({ message: "Your tutor hasn't allowed file uploads." });
+        return reply.code(403).send({ message: "Your teacher hasn't allowed file uploads." });
       }
       if (body.data.bytes > UPLOAD_KINDS[body.data.kind].maxBytes) {
         return reply.code(413).send({ message: "That file is too large." });

@@ -209,7 +209,7 @@ export function LibraryPage() {
     return (
       <section className="library-page">
         <h1>Library</h1>
-        <p className="library-state" role="alert">The Library is available to tutors and admins.</p>
+        <p className="library-state" role="alert">The Library is available to teachers and admins.</p>
       </section>
     );
   }

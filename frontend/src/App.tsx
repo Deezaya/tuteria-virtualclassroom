@@ -114,6 +114,7 @@ import {
   getSessionAttendance,
   getSessions,
   getSpaces,
+  enterSpaceAsHost,
   joinSpace,
   leaveSession,
   resolveInvite,
@@ -446,6 +447,15 @@ function Icon({ name }: { name: "spaces" | "sessions" | "quizzes" | "library" | 
   );
 }
 
+/** How an account type is shown. Teachers are stored with the role "tutor". */
+function accountTypeLabel(role: string): string {
+  if (role === "admin") return "Admin";
+  if (role === "tutor") return "Teacher";
+  if (role === "student") return "Student";
+  if (role === "parent") return "Parent";
+  return role;
+}
+
 function AppShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -502,7 +512,7 @@ function AppShell() {
             {user && <Initials name={user.name} />}
             <div className="profile-copy">
               <strong>{user?.name}</strong>
-              <span>{user?.role}</span>
+              <span>{user ? accountTypeLabel(user.role) : ""}</span>
             </div>
             <button
               aria-label="Open account menu"
@@ -596,7 +606,8 @@ function SpacesPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user?.role === "admin";
-  const canCreate = isAdmin || user?.role === "tutor";
+  // Only an Admin creates, renames or deletes spaces. A Teacher sees the spaces assigned to them.
+  const canCreate = isAdmin;
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -718,18 +729,11 @@ function SpacesPage() {
     }
   }
 
-  async function enterSpace(space: Space) {
+  // Entering uses the space id, so the guest invite link stays the same. The join page makes the
+  // one request that opens the class and lets you in.
+  function enterSpace(space: Space) {
     setActionError("");
-    setBusySpaceId(space.id);
-    try {
-      const { link } = await createSpaceLink(space.id, "invite");
-      const joinUrl = new URL(link, window.location.origin);
-      navigate(`${joinUrl.pathname}${joinUrl.search}`);
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "Unable to open this space.");
-    } finally {
-      setBusySpaceId(null);
-    }
+    navigate(`/join?space=${encodeURIComponent(space.id)}`);
   }
 
   return (
@@ -771,17 +775,19 @@ function SpacesPage() {
           />
         </label>
         <div className="toolbar-actions">
-          <label className="select-control">
-            <span className="sr-only">Space scope</span>
-            <select
-              aria-label="Space scope"
-              onChange={(event) => setScope(event.target.value as SpaceScope)}
-              value={scope}
-            >
-              <option value="all">All spaces</option>
-              <option value="mine">My spaces</option>
-            </select>
-          </label>
+          {isAdmin && (
+            <label className="select-control">
+              <span className="sr-only">Space scope</span>
+              <select
+                aria-label="Space scope"
+                onChange={(event) => setScope(event.target.value as SpaceScope)}
+                value={scope}
+              >
+                <option value="all">All spaces</option>
+                <option value="mine">My spaces</option>
+              </select>
+            </label>
+          )}
           <label className="select-control">
             <span className="sr-only">Sort spaces</span>
             <select
@@ -827,8 +833,14 @@ function SpacesPage() {
         </div>
       ) : spaces.length === 0 ? (
         <div className="spaces-state">
-          <strong>No spaces yet</strong>
-          <p>{search ? "No spaces match your search." : "Create a space to get your classroom started."}</p>
+          <strong>{isAdmin ? "No spaces yet" : "No spaces assigned to you yet"}</strong>
+          <p>
+            {search
+              ? "No spaces match your search."
+              : isAdmin
+                ? "Create a space to get your classroom started."
+                : "An Admin assigns spaces to Teachers. Ask an Admin if you need one."}
+          </p>
         </div>
       ) : (
         <div className={`space-grid ${view === "list" ? "list-view" : ""}`}>
@@ -876,16 +888,18 @@ function SpacesPage() {
                         <button onClick={() => void copySpaceLink(space, "invite")} role="menuitem" type="button">
                           Copy invite link
                         </button>
-                        <button
-                          onClick={() => {
-                            setMenuSpaceId(null);
-                            openDialog({ kind: "rename", space });
-                          }}
-                          role="menuitem"
-                          type="button"
-                        >
-                          Rename
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => {
+                              setMenuSpaceId(null);
+                              openDialog({ kind: "rename", space });
+                            }}
+                            role="menuitem"
+                            type="button"
+                          >
+                            Rename
+                          </button>
+                        )}
                         <button onClick={() => void copySpaceLink(space, "observer")} role="menuitem" type="button">
                           Copy observer link
                         </button>
@@ -1139,9 +1153,9 @@ function SessionsPage() {
         <label className="search-box sessions-search">
           <Search aria-hidden="true" size={17} />
           <input
-            aria-label="Search space, tutor or learner"
+            aria-label="Search space, teacher or learner"
             onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Search space, tutor or learner"
+            placeholder="Search space, teacher or learner"
             type="search"
             value={searchInput}
           />
@@ -1158,13 +1172,13 @@ function SessionsPage() {
           </select>
         </label>
         <label className="select-control sessions-select">
-          <span className="sr-only">Filter by tutor</span>
+          <span className="sr-only">Filter by teacher</span>
           <select
-            aria-label="Filter by tutor"
+            aria-label="Filter by teacher"
             onChange={(event) => setTutorName(event.target.value)}
             value={tutorName}
           >
-            <option value="">All tutors</option>
+            <option value="">All teachers</option>
             {tutorNames.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
@@ -1215,7 +1229,7 @@ function SessionsPage() {
                       <strong>{formatDuration(session.durationMinutes, session.status)}</strong>
                     </span>
                     <span className="session-metric session-tutor">
-                      <span>Tutor</span>
+                      <span>Teacher</span>
                       <strong>{session.tutorName ?? "—"}</strong>
                     </span>
                     <span className="session-metric session-participants">
@@ -1295,8 +1309,8 @@ function readParticipantRole(participant: LiveKitParticipant): ClassRole | null 
 }
 
 function formatClassRole(role: ClassRole | null): string {
-  if (role === "admin") return "Tutor";
-  if (role === "tutor") return "Tutor";
+  if (role === "admin") return "Teacher";
+  if (role === "tutor") return "Teacher";
   if (role === "student") return "Student";
   if (role === "guest") return "Guest";
   return "Participant";
@@ -1687,7 +1701,7 @@ function RoomTestPage() {
           } else if (statusResult.status === "fulfilled" && statusResult.value.status === "waiting") {
             setError("Waiting to be admitted.");
           } else if (statusResult.status === "fulfilled" && statusResult.value.status === "denied") {
-            setError("The tutor didn’t let you in.");
+            setError("The teacher didn’t let you in.");
           } else {
             setError("You need to join a class first.");
           }
@@ -2948,7 +2962,7 @@ function RoomTestControls({
             "type" in parsed &&
             parsed.type === "microphone-muted"
           ) {
-            setPermissionNotice("Your tutor muted your microphone.");
+            setPermissionNotice("Your teacher muted your microphone.");
             if (permissionNoticeTimerRef.current !== null) {
               window.clearTimeout(permissionNoticeTimerRef.current);
             }
@@ -3955,7 +3969,7 @@ function RoomTestControls({
               ? "Students follow your board view"
               : leadingState.byMe
                 ? "On: students follow your view"
-                : `On: ${leadingState.leaderName ?? "another tutor"} is leading`}
+                : `On: ${leadingState.leaderName ?? "another teacher"} is leading`}
           </small>
         </span>
         <i className={leadingState.active ? "enabled" : ""} />
@@ -5395,8 +5409,8 @@ function RoomTestControls({
                         canAttachChatFile
                           ? "Attach a file"
                           : myPermissions.chat
-                            ? "Your tutor hasn’t allowed file uploads"
-                            : "Your tutor has turned this off"
+                            ? "Your teacher hasn’t allowed file uploads"
+                            : "Your teacher has turned this off"
                       }
                       type="button"
                     >
@@ -5415,21 +5429,21 @@ function RoomTestControls({
                       }}
                       placeholder="Write a message…"
                       rows={2}
-                      title={!myPermissions.chat ? "Your tutor has turned this off" : undefined}
+                      title={!myPermissions.chat ? "Your teacher has turned this off" : undefined}
                       value={chatDraft}
                     />
                     <button
                       aria-label="Send message"
                       className="classroom-chat-send"
                       disabled={!myPermissions.chat || (!chatDraft.trim() && !chatFile) || chatSending || chatDraft.trim().length > 2000}
-                      title={!myPermissions.chat ? "Your tutor has turned this off" : "Send message"}
+                      title={!myPermissions.chat ? "Your teacher has turned this off" : "Send message"}
                       type="submit"
                     >
                       <Send aria-hidden="true" size={16} />
                     </button>
                   </form>
                   {!myPermissions.chat && (
-                    <p className="classroom-chat-observer-note">Your tutor has turned this off</p>
+                    <p className="classroom-chat-observer-note">Your teacher has turned this off</p>
                   )}
                 </>
               )}
@@ -5683,7 +5697,7 @@ function RoomTestControls({
                 !canPublish
                   ? "Observers cannot share"
                   : !myPermissions.screenShare
-                    ? "Your tutor has turned this off"
+                    ? "Your teacher has turned this off"
                     : screenSharePending
                       ? "Waiting for screen selection"
                       : isScreenShareEnabled
@@ -5696,12 +5710,12 @@ function RoomTestControls({
             </button>
           )}
           {(!isPhone || canUseMicrophone) && (
-            <button aria-label={isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on"} className={isMicrophoneEnabled ? "" : "control-off"} disabled={!canUseMicrophone} onClick={() => void toggleMicrophone()} title={!canPublish ? "Observers cannot publish" : !myPermissions.microphone ? "Your tutor has turned this off" : (isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on")} type="button">
+            <button aria-label={isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on"} className={isMicrophoneEnabled ? "" : "control-off"} disabled={!canUseMicrophone} onClick={() => void toggleMicrophone()} title={!canPublish ? "Observers cannot publish" : !myPermissions.microphone ? "Your teacher has turned this off" : (isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on")} type="button">
               {isMicrophoneEnabled ? <Mic aria-hidden="true" size={17} /> : <MicOff aria-hidden="true" size={17} />}
             </button>
           )}
           {(!isPhone || canUseCamera) && (
-            <button aria-label={isCameraEnabled ? "Turn camera off" : "Turn camera on"} className={isCameraEnabled ? "" : "control-off"} disabled={!canUseCamera} onClick={() => void toggleCamera()} title={!canPublish ? "Observers cannot publish" : !myPermissions.camera ? "Your tutor has turned this off" : (isCameraEnabled ? "Turn camera off" : "Turn camera on")} type="button">
+            <button aria-label={isCameraEnabled ? "Turn camera off" : "Turn camera on"} className={isCameraEnabled ? "" : "control-off"} disabled={!canUseCamera} onClick={() => void toggleCamera()} title={!canPublish ? "Observers cannot publish" : !myPermissions.camera ? "Your teacher has turned this off" : (isCameraEnabled ? "Turn camera off" : "Turn camera on")} type="button">
               {isCameraEnabled ? <Video aria-hidden="true" size={17} /> : <CameraOff aria-hidden="true" size={17} />}
             </button>
           )}
@@ -5716,7 +5730,7 @@ function RoomTestControls({
                 classRole === "observer"
                   ? "Observers cannot raise a hand"
                   : !myPermissions.raiseHand && !myHandRaised
-                    ? "Your tutor has turned this off"
+                    ? "Your teacher has turned this off"
                     : myHandRaised ? "Lower hand" : "Raise hand"
               }
               type="button"
@@ -5753,7 +5767,7 @@ function RoomTestControls({
                 classRole === "observer"
                   ? "Observers cannot send reactions"
                   : !myPermissions.reactions
-                    ? "Your tutor has turned this off"
+                    ? "Your teacher has turned this off"
                     : "Reactions"
               }
               type="button"
@@ -5952,6 +5966,8 @@ function JoinPage() {
   const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
   const token = query.get("token");
+  /** Set when an Admin or Teacher enters their own space from the Spaces page (no invite link). */
+  const enterSpaceId = token ? null : query.get("space");
   const joinPath = `${location.pathname}${location.search}`;
   const observer = query.get("observer") === "1";
   const [step, setStep] = useState<JoinStep>("checking");
@@ -5962,6 +5978,11 @@ function JoinPage() {
   const [attempt, setAttempt] = useState(0);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [signedInName, setSignedInName] = useState("");
+  /**
+   * The one "enter space" request for this attempt. React runs page setup twice in development,
+   * so both runs share this request instead of letting the person in twice.
+   */
+  const enterRequestRef = useRef<{ key: string; promise: ReturnType<typeof enterSpaceAsHost> } | null>(null);
 
   useSessionEnded(null, joinPath);
 
@@ -5972,6 +5993,47 @@ function JoinPage() {
     setSessionId(null);
 
     async function initialize() {
+      if (!token && enterSpaceId) {
+        const key = `${enterSpaceId}:${attempt}`;
+        if (enterRequestRef.current?.key !== key) {
+          enterRequestRef.current = { key, promise: enterSpaceAsHost(enterSpaceId) };
+        }
+        try {
+          const result = await enterRequestRef.current.promise;
+          if (!active) return;
+          setSpaceName(result.session.spaceName);
+          navigate("/lobby", {
+            replace: true,
+            state: {
+              spaceName: result.session.spaceName,
+              sessionId: result.session.id,
+              fromJoin: true,
+              joinPath,
+            },
+          });
+        } catch (cause) {
+          if (!active) return;
+          if (cause instanceof ApiError && cause.status === 401) {
+            navigate("/sign-in", {
+              replace: true,
+              state: { from: { pathname: location.pathname, search: location.search } },
+            });
+            return;
+          }
+          if (cause instanceof ApiError && cause.status === 403 && cause.message.includes("removed")) {
+            setStep("removed");
+            return;
+          }
+          setError(
+            cause instanceof ApiError && (cause.status === 403 || cause.status === 404)
+              ? cause.message
+              : joinFailureMessage(cause, "We couldn’t open this space. Check your connection and try again."),
+          );
+          setStep("error");
+        }
+        return;
+      }
+
       if (!token) {
         setStep("invalid");
         return;
@@ -6067,7 +6129,7 @@ function JoinPage() {
     return () => {
       active = false;
     };
-  }, [attempt, joinPath, location.search, navigate, observer, token]);
+  }, [attempt, enterSpaceId, joinPath, location.pathname, location.search, navigate, observer, token]);
 
   useEffect(() => {
     if (step !== "waiting" || !sessionId) return;
@@ -6165,6 +6227,9 @@ function JoinPage() {
       if (cause instanceof ApiError && cause.status === 403 && cause.message.includes("removed")) {
         clearGuestToken();
         setStep("removed");
+      } else if (cause instanceof ApiError && cause.status === 403) {
+        // For example a Teacher opening another Teacher's space: the server says why.
+        setError(cause.message);
       } else {
         setError(joinFailureMessage(cause, "We couldn’t join this class. Check your connection and try again."));
       }
@@ -6204,7 +6269,7 @@ function JoinPage() {
   if (step === "checking") {
     return (
       <JoinPageFrame>
-        <p className="join-loading">Checking your invite...</p>
+        <p className="join-loading">{enterSpaceId ? "Opening your space..." : "Checking your invite..."}</p>
       </JoinPageFrame>
     );
   }
@@ -6238,7 +6303,7 @@ function JoinPage() {
         <span className="eyebrow">ALMOST THERE</span>
         <h1>Waiting to be let in</h1>
         <p className="join-space-name">{spaceName}</p>
-        <p className="waiting-copy">The tutor will let you in shortly. Keep this page open, we’ll bring you in automatically.</p>
+        <p className="waiting-copy">The teacher will let you in shortly. Keep this page open, we’ll bring you in automatically.</p>
         <div aria-label="Waiting" className="waiting-dots"><i /><i /><i /></div>
         <p className="waiting-tip">Your camera and microphone stay off until you’re in.</p>
         {error && <p className="join-error" role="alert">{error}</p>}
@@ -6253,7 +6318,7 @@ function JoinPage() {
     return (
       <JoinPageFrame>
         <div className="join-icon"><UsersRound aria-hidden="true" size={25} /></div>
-        <h1>The tutor couldn’t let you in this time</h1>
+        <h1>The teacher couldn’t let you in this time</h1>
         <button className="join-back-link" onClick={() => navigate(-1)} type="button">
           <span aria-hidden="true">‹</span> Back
         </button>

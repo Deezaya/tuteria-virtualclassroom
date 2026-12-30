@@ -208,7 +208,7 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
       }
       const host = participant.classRole === "admin" || participant.classRole === "tutor";
       if (!host && !permissions.fileUploads) {
-        return reply.code(403).send({ message: "Your tutor hasn't allowed file uploads." });
+        return reply.code(403).send({ message: "Your teacher hasn't allowed file uploads." });
       }
 
       const extension = ATTACHMENT_TYPES[body.data.contentType];
@@ -299,7 +299,7 @@ export const chatRoutes: FastifyPluginAsync = async (app) => {
       if (parsedBody.data.attachment) {
         const host = participant.classRole === "admin" || participant.classRole === "tutor";
         if (!host && !permissions.fileUploads) {
-          return reply.code(403).send({ message: "Your tutor hasn't allowed file uploads." });
+          return reply.code(403).send({ message: "Your teacher hasn't allowed file uploads." });
         }
         const { key, name } = parsedBody.data.attachment;
         // Only files uploaded for this class, through the chat upload link.

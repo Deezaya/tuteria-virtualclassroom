@@ -127,7 +127,7 @@ async function requireHost(
 ): Promise<{ id: string } | null> {
   const host = await findSessionHost(request, sessionId);
   if (host) return host;
-  reply.code(403).send({ message: "Only an admitted tutor or admin can manage the live quiz." });
+  reply.code(403).send({ message: "Only an admitted teacher or admin can manage the live quiz." });
   return null;
 }
 

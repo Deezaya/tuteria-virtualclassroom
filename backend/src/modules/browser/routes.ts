@@ -137,7 +137,7 @@ export const browserRoutes: FastifyPluginAsync = async (app) => {
         const result = await loadSessionContext(request, params.data.sessionId);
         if (result.kind !== "ok") return respondWithContextError(reply, result.kind);
         if (!isHost(result.session.caller)) {
-          return reply.code(403).send({ message: "Only a tutor can start the browser" });
+          return reply.code(403).send({ message: "Only a teacher can start the browser" });
         }
         const started = await startBrowser(
           params.data.sessionId,
@@ -183,7 +183,7 @@ export const browserRoutes: FastifyPluginAsync = async (app) => {
         const result = await loadSessionContext(request, params.data.sessionId);
         if (result.kind !== "ok") return respondWithContextError(reply, result.kind);
         if (!isHost(result.session.caller)) {
-          return reply.code(403).send({ message: "Only a tutor can stop the browser" });
+          return reply.code(403).send({ message: "Only a teacher can stop the browser" });
         }
         const stopped = await stopBrowser(params.data.sessionId, "stopped-by-tutor");
         if (!stopped) {
@@ -219,7 +219,7 @@ export const browserRoutes: FastifyPluginAsync = async (app) => {
         const result = await loadSessionContext(request, params.data.sessionId);
         if (result.kind !== "ok") return respondWithContextError(reply, result.kind);
         if (!isHost(result.session.caller)) {
-          return reply.code(403).send({ message: "Only a tutor can change the page" });
+          return reply.code(403).send({ message: "Only a teacher can change the page" });
         }
         const outcome = await navigateBrowser(params.data.sessionId, body.data.url);
         if (outcome === "not-running") return reply.code(409).send({ message: "The browser is not running" });
@@ -300,7 +300,7 @@ export const browserRoutes: FastifyPluginAsync = async (app) => {
         const result = await loadSessionContext(request, params.data.sessionId);
         if (result.kind !== "ok") return respondWithContextError(reply, result.kind);
         if (!isHost(result.session.caller)) {
-          return reply.code(403).send({ message: "Only a tutor can lock or unlock the browser" });
+          return reply.code(403).send({ message: "Only a teacher can lock or unlock the browser" });
         }
         const outcome = await setStudentsUnlocked(params.data.sessionId, body.data.unlocked);
         if (outcome === "not-running") return reply.code(409).send({ message: "The browser is not running" });

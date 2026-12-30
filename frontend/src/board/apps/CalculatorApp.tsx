@@ -207,7 +207,7 @@ export function CalculatorApp({
         </div>
         {!canControl && (
           <p className="tb-calculator-viewing" role="status">
-            You’re watching the tutor’s calculator.
+            You’re watching the teacher’s calculator.
           </p>
         )}
       </div>

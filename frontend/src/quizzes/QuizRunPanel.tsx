@@ -407,7 +407,7 @@ export function QuizRunPanel({ sessionId, classRole, refreshVersion, answered }:
                 </button>
               </>
             ) : (
-              <p>The tutor will start the quiz shortly.</p>
+              <p>The teacher will start the quiz shortly.</p>
             )}
           </div>
         ) : run.timer.mode !== "none" ? (

@@ -34,6 +34,20 @@ export async function getOptionalUser(request: FastifyRequest) {
   });
 }
 
+/**
+ * The signed-in account id from the login cookie, checked but without a database trip.
+ * Cookie only: a guest token left in the browser (sent as a Bearer header) must not hide the account.
+ */
+export async function getSignedInUserId(request: FastifyRequest): Promise<string | null> {
+  if (!request.cookies.token) return null;
+  try {
+    await request.jwtVerify({ onlyCookie: true });
+  } catch {
+    return null;
+  }
+  return request.user.sub || null;
+}
+
 export function getGuestTokenPayload(request: FastifyRequest): GuestTokenPayload | null {
   const authorization = request.headers.authorization;
   const bearer = typeof authorization === "string"

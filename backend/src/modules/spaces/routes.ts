@@ -34,10 +34,10 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
   app.post(
     "/spaces",
     {
-      preHandler: requireRoles("admin", "tutor"),
+      preHandler: requireRoles("admin"),
       schema: {
         tags: ["Spaces"],
-        summary: "Create a space",
+        summary: "Create a space (admin only)",
         security: [{ cookieAuth: [] }],
         body: {
           type: "object",
@@ -48,7 +48,7 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
           201: { description: "Space created." },
           400: { description: "Invalid request body." },
           401: { description: "Authentication required." },
-          403: { description: "Admin or tutor role required." },
+          403: { description: "Admin role required." },
         },
       },
     },
@@ -142,11 +142,16 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(401).send({ message: "Unauthorized" });
       }
 
-      const mineOnly =
-        request.currentUser.role !== "admin" || parsed.data.scope === "mine";
+      // A Teacher sees only the spaces assigned to them. An Admin sees every space, or with
+      // "mine" the spaces they created.
+      const isAdmin = request.currentUser.role === "admin";
       const spaces = await prisma.space.findMany({
         where: {
-          ...(mineOnly ? { creatorId: request.currentUser.id } : {}),
+          ...(!isAdmin
+            ? { teacherId: request.currentUser.id }
+            : parsed.data.scope === "mine"
+              ? { creatorId: request.currentUser.id }
+              : {}),
           ...(parsed.data.search
             ? { name: { contains: parsed.data.search, mode: "insensitive" } }
             : {}),
@@ -232,10 +237,10 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
   app.patch(
     "/spaces/:spaceId",
     {
-      preHandler: requireRoles("admin", "tutor"),
+      preHandler: requireRoles("admin"),
       schema: {
         tags: ["Spaces"],
-        summary: "Rename a space (creator or admin)",
+        summary: "Rename a space (admin only)",
         security: [{ cookieAuth: [] }],
         params: {
           type: "object",
@@ -251,7 +256,7 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
           200: { description: "Space renamed." },
           400: { description: "Invalid request." },
           401: { description: "Authentication required." },
-          403: { description: "Admin or tutor role required." },
+          403: { description: "Admin role required." },
           404: { description: "Space not found." },
         },
       },
@@ -267,13 +272,9 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
 
       const existing = await prisma.space.findUnique({
         where: { id: params.data.spaceId },
-        select: { id: true, creatorId: true },
+        select: { id: true },
       });
-      if (
-        !existing ||
-        (request.currentUser.role !== "admin" &&
-          existing.creatorId !== request.currentUser.id)
-      ) {
+      if (!existing) {
         return reply.code(404).send({ message: "Space not found" });
       }
 

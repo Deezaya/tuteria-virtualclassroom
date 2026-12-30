@@ -159,7 +159,7 @@ export function QuizRecordsPage() {
       ) : runs.length === 0 ? (
         <div className="sessions-state">
           <strong>No quiz results yet</strong>
-          <p>{spaceId || student ? "No quizzes match these filters." : "Quizzes appear here once a tutor starts one in class."}</p>
+          <p>{spaceId || student ? "No quizzes match these filters." : "Quizzes appear here once a teacher starts one in class."}</p>
         </div>
       ) : (
         <>
