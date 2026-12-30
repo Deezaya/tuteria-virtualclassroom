@@ -1136,6 +1136,8 @@ export type QuizRecordStudent = {
   notAnswered: number;
   total: number;
   status: "finished" | "in-progress";
+  /** When they completed it (handed in, or answered every question); null if not finished. */
+  completedAt: string | null;
 };
 
 /** A quiz that was started in a class, with who launched it and every student's mark. */
@@ -1144,6 +1146,8 @@ export type QuizRecord = {
   title: string;
   space: { id: string; name: string };
   sessionId: string;
+  /** When the quiz was issued (launched) in the class. */
+  issuedAt: string;
   startedAt: string;
   endedAt: string | null;
   status: "running" | "ended";

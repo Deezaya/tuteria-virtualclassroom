@@ -8405,6 +8405,23 @@ label.quiz-run-option {
   white-space: nowrap;
 }
 
+.quiz-record-issued {
+  margin: 0 0 10px;
+  color: #5f6b7a;
+  font-size: 12px;
+}
+
+.quiz-record-panel .quiz-scores td.quiz-record-completed {
+  color: var(--brand-success);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.quiz-record-panel .quiz-scores td.quiz-record-unfinished {
+  color: #78869c;
+  white-space: nowrap;
+}
+
 .quiz-record-guest {
   margin-left: 6px;
   padding: 1px 6px;
