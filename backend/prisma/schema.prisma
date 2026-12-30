@@ -8,10 +8,18 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+// "tutor" is shown as "Teacher" in the app. The stored value stays "tutor".
 enum UserRole {
   admin
   tutor
   student
+  parent
+}
+
+// A Teacher is a person who signs in (human) or, later, an AI teacher. Empty means human.
+enum TeacherKind {
+  human
+  ai
 }
 
 enum ClassRole {
@@ -20,6 +28,7 @@ enum ClassRole {
   student
   guest
   observer
+  parent
 }
 
 enum ParticipantStatus {
@@ -57,8 +66,22 @@ model User {
   hashedPassword String?
   name           String
   role           UserRole @default(student)
+  /// Teachers only: human or AI. Empty means human.
+  teacherKind    TeacherKind?
+  /// Set when an Admin deactivates the account. Users are never deleted.
+  deactivatedAt  DateTime?
   createdAt      DateTime @default(now())
-  spaces         Space[]
+  spaces         Space[]  @relation("SpaceCreator")
+  teachingSpaces Space[]  @relation("SpaceTeacher")
+  spaceAssignments SpaceStudent[] @relation("SpaceStudentUser")
+  studentsAssigned SpaceStudent[] @relation("SpaceStudentAssigner")
+  childLinks     ParentLink[] @relation("ParentLinkParent")
+  parentLinks    ParentLink[] @relation("ParentLinkStudent")
+  linksCreated   ParentLink[] @relation("ParentLinkCreator")
+  invites        UserInvite[] @relation("UserInviteUser")
+  invitesSent    UserInvite[] @relation("UserInviteSender")
+  buzzesSent     Buzz[]
+  buzzesReceived BuzzRecipient[]
   participants   Participant[]
   createdQuizzes Quiz[]   @relation("QuizCreator")
   savedQuizzes   SavedQuiz[] @relation("SavedQuizCreator")
@@ -88,7 +111,10 @@ model Space {
   id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name              String
   creatorId         String   @db.Uuid
-  creator           User     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  creator           User     @relation("SpaceCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  /// The one Teacher assigned to this space. Only an Admin assigns it.
+  teacherId         String?  @db.Uuid
+  teacher           User?    @relation("SpaceTeacher", fields: [teacherId], references: [id], onDelete: SetNull)
   inviteTokenHash   String   @unique
   observerTokenHash String   @unique
   createdAt         DateTime @default(now())
@@ -98,10 +124,88 @@ model Space {
   sessions          Session[]
   chatMessages      ChatMessage[]
   quizzes           Quiz[]
+  students          SpaceStudent[]
+  buzzes            Buzz[]
 
   @@index([creatorId])
+  @@index([teacherId])
   @@index([name])
   @@map("spaces")
+}
+
+// The class list: Students an Admin assigned to a space. Only these are let in automatically.
+model SpaceStudent {
+  spaceId      String   @db.Uuid
+  space        Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId       String   @db.Uuid
+  user         User     @relation("SpaceStudentUser", fields: [userId], references: [id], onDelete: Cascade)
+  assignedById String?  @db.Uuid
+  assignedBy   User?    @relation("SpaceStudentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  @@id([spaceId, userId])
+  @@index([userId])
+  @@map("space_students")
+}
+
+// A Parent linked to their child (a Student) by an Admin. A parent may have more than one child.
+model ParentLink {
+  parentId    String   @db.Uuid
+  parent      User     @relation("ParentLinkParent", fields: [parentId], references: [id], onDelete: Cascade)
+  studentId   String   @db.Uuid
+  student     User     @relation("ParentLinkStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  createdById String?  @db.Uuid
+  createdBy   User?    @relation("ParentLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@id([parentId, studentId])
+  @@index([studentId])
+  @@map("parent_links")
+}
+
+// An invite email. Only a hash of the invite code is stored. Opening the link confirms the
+// email and the person chooses their password, which activates the account.
+model UserInvite {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @db.Uuid
+  user        User      @relation("UserInviteUser", fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdById String?   @db.Uuid
+  createdBy   User?     @relation("UserInviteSender", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("user_invites")
+}
+
+// A short message from a Teacher to the students of a space (assignments, assessments, new times).
+model Buzz {
+  id         String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  spaceId    String          @db.Uuid
+  space      Space           @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  senderId   String?         @db.Uuid
+  sender     User?           @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  body       String          @db.VarChar(500)
+  createdAt  DateTime        @default(now())
+  recipients BuzzRecipient[]
+
+  @@index([spaceId, createdAt])
+  @@map("buzzes")
+}
+
+// Who a buzz was sent to (the students on the class list when it was sent). It stays until they dismiss it.
+model BuzzRecipient {
+  buzzId      String    @db.Uuid
+  buzz        Buzz      @relation(fields: [buzzId], references: [id], onDelete: Cascade)
+  userId      String    @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dismissedAt DateTime?
+
+  @@id([buzzId, userId])
+  @@index([userId, dismissedAt])
+  @@map("buzz_recipients")
 }
 
 model Session {
