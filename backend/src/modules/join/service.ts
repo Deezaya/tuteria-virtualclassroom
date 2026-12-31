@@ -28,10 +28,13 @@ export async function getOptionalUser(request: FastifyRequest) {
   const userId = request.user.sub;
   if (!userId) return null;
 
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, role: true },
+    select: { id: true, name: true, role: true, deactivatedAt: true },
   });
+  // A deactivated account counts as not signed in.
+  if (!user || user.deactivatedAt) return null;
+  return { id: user.id, name: user.name, role: user.role };
 }
 
 /**

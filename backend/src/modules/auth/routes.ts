@@ -54,7 +54,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
                   id: { type: "string" },
                   name: { type: "string" },
                   email: { type: "string" },
-                  role: { type: "string", enum: ["admin", "tutor", "student"] },
+                  role: { type: "string", enum: ["admin", "tutor", "student", "parent"] },
                 },
                 required: ["id", "name", "email", "role"],
               },
@@ -63,6 +63,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           },
           400: { description: "Invalid request body." },
           401: { description: "Invalid email or password." },
+          403: { description: "The account has been deactivated." },
         },
       },
     },
@@ -81,6 +82,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           email: true,
           role: true,
           hashedPassword: true,
+          deactivatedAt: true,
         },
       });
 
@@ -94,6 +96,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       );
       if (!passwordMatches) {
         return reply.code(401).send({ message: "invalid email or password" });
+      }
+      // Checked after the password, so this never tells a stranger which emails exist.
+      if (user.deactivatedAt) {
+        return reply.code(403).send({ message: "This account has been deactivated. Ask an Admin for help." });
       }
 
       const token = await reply.jwtSign(
@@ -131,7 +137,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
                   id: { type: "string" },
                   name: { type: "string" },
                   email: { type: "string" },
-                  role: { type: "string", enum: ["admin", "tutor", "student"] },
+                  role: { type: "string", enum: ["admin", "tutor", "student", "parent"] },
                 },
                 required: ["id", "name", "email", "role"],
               },
@@ -185,7 +191,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           properties: {
             name: { type: "string" },
             email: { type: "string", description: "Email address (trimmed and lowercased)." },
-            role: { type: "string", enum: ["admin", "tutor", "student"] },
+            role: { type: "string", enum: ["admin", "tutor", "student", "parent"] },
             temporaryPassword: { type: "string", format: "password" },
           },
         },
@@ -199,7 +205,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
                   id: { type: "string" },
                   name: { type: "string" },
                   email: { type: "string" },
-                  role: { type: "string", enum: ["admin", "tutor", "student"] },
+                  role: { type: "string", enum: ["admin", "tutor", "student", "parent"] },
                 },
                 required: ["id", "name", "email", "role"],
               },

@@ -64,11 +64,14 @@ async function request<T>(
   return payload as T;
 }
 
+/** A Teacher is stored with the role "tutor". */
+export type UserRole = "admin" | "tutor" | "student" | "parent";
+
 export type User = {
   id: string;
   name: string;
   email: string;
-  role: "admin" | "tutor" | "student";
+  role: UserRole;
 };
 
 type UserResponse = { user: User };
@@ -773,6 +776,93 @@ export async function login(email: string, password: string): Promise<UserRespon
   });
   clearGuestToken();
   return result;
+}
+
+// ---------- Accounts (Admin only) and invites
+
+export type TeacherKind = "human" | "ai";
+export type AccountStatus = "active" | "invited" | "invite-expired" | "deactivated";
+
+export type Account = {
+  id: string;
+  name: string;
+  email: string;
+  type: UserRole;
+  /** Teachers only. */
+  teacherKind: TeacherKind | null;
+  status: AccountStatus;
+  createdAt: string;
+  /** A Teacher's assigned spaces, or a Student's class lists. */
+  spaces: Array<{ id: string; name: string }>;
+};
+
+/** Until an email service is set up, the Admin gets the link to copy instead of an email. */
+export type InviteDelivery =
+  | { emailed: true; expiresAt: string }
+  | { emailed: false; link: string; expiresAt: string };
+
+export type SpaceOption = { id: string; name: string; teacher: { id: string; name: string } | null };
+
+export function getAccounts(filters: {
+  type?: UserRole;
+  kind?: TeacherKind;
+  search?: string;
+}): Promise<{ users: Account[] }> {
+  const query = new URLSearchParams();
+  if (filters.type) query.set("type", filters.type);
+  if (filters.kind) query.set("kind", filters.kind);
+  if (filters.search) query.set("search", filters.search);
+  return request(`/users?${query.toString()}`);
+}
+
+export function getSpaceOptions(): Promise<{ spaces: SpaceOption[] }> {
+  return request("/users/space-options");
+}
+
+export function inviteAccount(input: {
+  type: UserRole;
+  teacherKind?: TeacherKind;
+  name: string;
+  email: string;
+  spaceIds: string[];
+}): Promise<{ user: Account; invite: InviteDelivery }> {
+  return request("/users/invite", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function getAccount(userId: string): Promise<{ user: Account }> {
+  return request(`/users/${encodeURIComponent(userId)}`);
+}
+
+export function updateAccount(
+  userId: string,
+  changes: { name?: string; type?: UserRole; teacherKind?: TeacherKind },
+): Promise<{ user: Account }> {
+  return request(`/users/${encodeURIComponent(userId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+}
+
+export function resendAccountInvite(userId: string): Promise<{ invite: InviteDelivery }> {
+  return request(`/users/${encodeURIComponent(userId)}/resend-invite`, { method: "POST" });
+}
+
+export function deactivateAccount(userId: string): Promise<{ user: Account }> {
+  return request(`/users/${encodeURIComponent(userId)}/deactivate`, { method: "POST" });
+}
+
+export function reactivateAccount(userId: string): Promise<{ user: Account }> {
+  return request(`/users/${encodeURIComponent(userId)}/reactivate`, { method: "POST" });
+}
+
+export function checkAccountInvite(token: string): Promise<{
+  invite: { name: string; email: string; type: UserRole; expiresAt: string };
+}> {
+  return request("/account-invites/check", { method: "POST", body: JSON.stringify({ token }) });
+}
+
+export function acceptAccountInvite(token: string, password: string): Promise<{ email: string }> {
+  return request("/account-invites/accept", { method: "POST", body: JSON.stringify({ token, password }) });
 }
 
 export function getCurrentUser(): Promise<UserResponse> {

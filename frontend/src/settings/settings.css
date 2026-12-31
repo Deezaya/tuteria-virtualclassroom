@@ -24,6 +24,11 @@
   line-height: 1.5;
 }
 
+/* No subtitle under the Settings heading. */
+.settings-heading h1 {
+  margin-bottom: 0;
+}
+
 .settings-picker {
   display: grid;
   max-width: 380px;

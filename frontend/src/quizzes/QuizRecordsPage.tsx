@@ -110,7 +110,6 @@ export function QuizRecordsPage() {
     <section className="sessions-page quiz-records-page">
       <div className="sessions-heading">
         <h1>Quiz results</h1>
-        <p>Every quiz run in your spaces, newest first: who launched it and how each student did.</p>
       </div>
 
       <div className="quiz-records-filters">

@@ -237,7 +237,6 @@ export function SettingsPage() {
     <section className="settings-page">
       <header className="settings-heading">
         <h1>Settings</h1>
-        <p>Defaults that apply when a class opens. Teachers can still change permissions during a class.</p>
       </header>
 
       <label className="settings-picker">

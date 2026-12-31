@@ -160,6 +160,11 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
       ) {
         return reply.code(403).send({ message: NOT_ALLOWED });
       }
+      // Parents may only watch a class their child is on. Until that check exists, a signed-in
+      // Parent is never let in with a guest link (they would otherwise join as a student).
+      if (!observer && user?.role === "parent") {
+        return reply.code(403).send({ message: NOT_ALLOWED });
+      }
 
       const currentParticipantId = getParticipantId(request);
       if (!observer && latestSession && !latestSession.endedAt) {

@@ -218,7 +218,6 @@ export function LibraryPage() {
     <section className="library-page">
       <header className="library-heading">
         <h1>Library</h1>
-        <p>Files you add to boards are kept here.</p>
       </header>
 
       <input
