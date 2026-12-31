@@ -47,12 +47,40 @@ declare module "@fastify/jwt" {
   }
 }
 
-function isUserRole(role: unknown): role is UserRole {
-  return role === "admin" || role === "tutor" || role === "student";
-}
-
 export function registerAuthDecorators(app: FastifyInstance): void {
   app.decorateRequest("currentUser", null);
+}
+
+/**
+ * Who is signed in, read from the database rather than trusted from the login token, so a
+ * changed type or a deactivated account counts at once. A short cache keeps this from costing a
+ * database trip on every request; this server clears an entry the moment that account changes.
+ */
+const ACCOUNT_CACHE_MS = 30_000;
+const ACCOUNT_CACHE_LIMIT = 5_000;
+const accountCache = new Map<string, { account: AuthenticatedUser | null; expiresAt: number }>();
+
+/** Call after changing an account's type, name or deactivating it. */
+export function forgetAccount(userId: string): void {
+  accountCache.delete(userId);
+}
+
+/** The active account for this id, or null if it is missing or deactivated. */
+export async function loadActiveAccount(userId: string): Promise<AuthenticatedUser | null> {
+  const now = Date.now();
+  const cached = accountCache.get(userId);
+  if (cached && cached.expiresAt > now) return cached.account;
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, email: true, role: true, deactivatedAt: true },
+  });
+  const account = user && !user.deactivatedAt
+    ? { id: user.id, name: user.name, email: user.email, role: user.role }
+    : null;
+  if (accountCache.size >= ACCOUNT_CACHE_LIMIT) accountCache.clear();
+  accountCache.set(userId, { account, expiresAt: now + ACCOUNT_CACHE_MS });
+  return account;
 }
 
 export async function authenticate(
@@ -72,25 +100,9 @@ export async function authenticate(
     return;
   }
 
-  if (
-    isUserRole(request.user.role) &&
-    typeof request.user.name === "string" &&
-    typeof request.user.email === "string"
-  ) {
-    request.currentUser = {
-      id: userId,
-      name: request.user.name,
-      email: request.user.email,
-      role: request.user.role,
-    };
-    return;
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { id: true, name: true, email: true, role: true },
-  });
-
+  // The role and the account's state come from the database (see loadActiveAccount), never
+  // from the token. A deactivated account is signed out.
+  const user = await loadActiveAccount(userId);
   if (!user) {
     await reply.code(401).send({ message: "Unauthorized" });
     return;

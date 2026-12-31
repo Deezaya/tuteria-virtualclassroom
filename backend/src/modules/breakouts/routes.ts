@@ -286,7 +286,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       }
       const result = await loadSession(request, parsedParams.data.sessionId);
       if (result.kind !== "ok") return sendLoadError(reply, result.kind);
-      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or tutor can manage breakout rooms" });
+      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or teacher can manage breakout rooms" });
 
       const currentRoomIds = new Set(result.session.breakoutRooms.map((room) => room.id));
       const assignedParticipantIds = new Set(
@@ -387,7 +387,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       if (!parsedParams.success || !parsedBody.success) return reply.code(400).send({ message: "Invalid room request" });
       const result = await loadSession(request, parsedParams.data.sessionId);
       if (result.kind !== "ok") return sendLoadError(reply, result.kind);
-      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or tutor can manage breakout rooms" });
+      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or teacher can manage breakout rooms" });
       const room = result.session.breakoutRooms.find((item) => item.id === parsedParams.data.roomId);
       if (!room) return reply.code(404).send({ message: "Breakout room not found" });
       const updated = await prisma.breakoutRoom.update({
@@ -422,7 +422,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       if (!parsed.success) return reply.code(400).send({ message: "Invalid room id" });
       const result = await loadSession(request, parsed.data.sessionId);
       if (result.kind !== "ok") return sendLoadError(reply, result.kind);
-      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or tutor can manage breakout rooms" });
+      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or teacher can manage breakout rooms" });
       if (!result.session.breakoutRooms.some((room) => room.id === parsed.data.roomId)) {
         return reply.code(404).send({ message: "Breakout room not found" });
       }
@@ -456,7 +456,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       if (!parsed.success) return reply.code(400).send({ message: "Invalid session id" });
       const result = await loadSession(request, parsed.data.sessionId);
       if (result.kind !== "ok") return sendLoadError(reply, result.kind);
-      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or tutor can end breakout rooms" });
+      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or teacher can end breakout rooms" });
       const roomIds = result.session.breakoutRooms.map((room) => room.id);
       await prisma.$transaction(async (transaction) => {
         await transaction.participant.updateMany({
@@ -497,7 +497,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       if (result.kind !== "ok") return sendLoadError(reply, result.kind);
       const permitted =
         isHost(result.caller) || result.caller.classRole === "observer";
-      if (!permitted) return reply.code(403).send({ message: "Only admins, tutors, and observers can watch a room" });
+      if (!permitted) return reply.code(403).send({ message: "Only admins, teachers, and observers can watch a room" });
       if (!result.session.breakoutRooms.some((room) => room.id === parsed.data.roomId)) {
         return reply.code(404).send({ message: "Breakout room not found" });
       }
@@ -540,7 +540,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       if (!parsedParams.success || !parsedBody.success) return reply.code(400).send({ message: "Invalid room request" });
       const result = await loadSession(request, parsedParams.data.sessionId);
       if (result.kind !== "ok") return sendLoadError(reply, result.kind);
-      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or tutor can join a breakout room" });
+      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or teacher can join a breakout room" });
       if (
         parsedBody.data.roomId &&
         !result.session.breakoutRooms.some((room) => room.id === parsedBody.data.roomId)
@@ -598,7 +598,7 @@ export const breakoutRoutes: FastifyPluginAsync = async (app) => {
       if (!parsedParams.success || !parsedBody.success) return reply.code(400).send({ message: "Announcement must be 1 to 300 characters" });
       const result = await loadSession(request, parsedParams.data.sessionId);
       if (result.kind !== "ok") return sendLoadError(reply, result.kind);
-      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or tutor can send announcements" });
+      if (!isHost(result.caller)) return reply.code(403).send({ message: "Only an admin or teacher can send announcements" });
       await publishBreakoutEvent(
         parsedParams.data.sessionId,
         result.session.breakoutRooms.map((room) => room.id),

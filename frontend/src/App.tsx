@@ -114,6 +114,7 @@ import {
   getSessionAttendance,
   getSessions,
   getSpaces,
+  enterSpaceAsHost,
   joinSpace,
   leaveSession,
   resolveInvite,
@@ -168,6 +169,11 @@ import { QuizRecordsPage } from "./quizzes/QuizRecordsPage";
 import { QuizRunPanel } from "./quizzes/QuizRunPanel";
 import { LibraryPage } from "./library/LibraryPage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { AcceptInvitePage } from "./users/AcceptInvitePage";
+import { AddUserPage } from "./users/AddUserPage";
+import { MyClassesPage } from "./users/MyClassesPage";
+import { UserDetailPage } from "./users/UserDetailPage";
+import { UsersPage } from "./users/UsersPage";
 import { LibraryDocumentsPicker } from "./library/LibraryDocumentsPicker";
 import { clearGuestToken } from "./api/guestToken";
 import { connectTicketedEventSource } from "./api/ticketedEventSource";
@@ -263,7 +269,9 @@ function SignInPage() {
   const { user, login } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  /** Set by the invite page once the account is ready. */
+  const inviteDone = location.state as { email?: string; notice?: string } | null;
+  const [email, setEmail] = useState(inviteDone?.email ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -333,6 +341,7 @@ function SignInPage() {
         </div>
         <h1 id="signin-heading">Sign in with email</h1>
         <form className="signin-form" onSubmit={handleSubmit}>
+          {inviteDone?.notice && <p className="form-notice" role="status">{inviteDone.notice}</p>}
           <label htmlFor="email">Email</label>
           <input
             autoComplete="email"
@@ -373,9 +382,6 @@ function SignInPage() {
         </form>
         <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>
       </section>
-      <p className="low-data-note">
-        <span aria-hidden="true">⌁</span> Optimised for low-bandwidth connections
-      </p>
     </main>
   );
 }
@@ -393,6 +399,23 @@ function ForgotPasswordPage() {
   );
 }
 
+/** Where each account type starts: Students and Parents on My classes, everyone else on Spaces. */
+function homePathFor(role: string | undefined): string {
+  return role === "student" || role === "parent" ? "/my-classes" : "/spaces";
+}
+
+/** Shows the page only to these account types; anyone else goes to their own start page. */
+function RequireRole({ roles, children }: { roles: string[]; children: ReactNode }) {
+  const { user } = useAuth();
+  if (!user || !roles.includes(user.role)) return <Navigate to={homePathFor(user?.role)} replace />;
+  return children;
+}
+
+function HomeRedirect() {
+  const { user } = useAuth();
+  return <Navigate to={homePathFor(user?.role)} replace />;
+}
+
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const location = useLocation();
@@ -402,8 +425,55 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   return children;
 }
 
-function Icon({ name }: { name: "spaces" | "sessions" | "quizzes" | "library" | "settings" }) {
-  const paths = {
+type IconName =
+  | "spaces"
+  | "sessions"
+  | "quizzes"
+  | "library"
+  | "settings"
+  | "users"
+  | "teachers"
+  | "students"
+  | "parents"
+  | "classes";
+
+function Icon({ name }: { name: IconName }) {
+  const paths: Record<IconName, ReactNode> = {
+    users: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <circle cx="9" cy="11" r="2" />
+        <path d="M6 16a3.2 3.2 0 0 1 6 0" />
+        <path d="M14.5 10h4M14.5 14h3" />
+      </>
+    ),
+    teachers: (
+      <>
+        <path d="m2.5 9 9.5-4.5L21.5 9 12 13.5 2.5 9Z" />
+        <path d="M6.5 11v4.5c0 1.4 2.5 3 5.5 3s5.5-1.6 5.5-3V11" />
+        <path d="M21.5 9v5" />
+      </>
+    ),
+    students: (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+      </>
+    ),
+    parents: (
+      <>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+        <circle cx="17.5" cy="9.5" r="2.5" />
+        <path d="M16.5 14.3A5 5 0 0 1 21.5 19" />
+      </>
+    ),
+    classes: (
+      <>
+        <rect x="3" y="4" width="18" height="12" rx="2" />
+        <path d="M8 20h8M12 16v4" />
+      </>
+    ),
     spaces: (
       <>
         <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -446,6 +516,15 @@ function Icon({ name }: { name: "spaces" | "sessions" | "quizzes" | "library" | 
   );
 }
 
+/** How an account type is shown. Teachers are stored with the role "tutor". */
+function accountTypeLabel(role: string): string {
+  if (role === "admin") return "Admin";
+  if (role === "tutor") return "Teacher";
+  if (role === "student") return "Student";
+  if (role === "parent") return "Parent";
+  return role;
+}
+
 function AppShell() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -463,26 +542,34 @@ function AppShell() {
     }
   }
 
-  const navItems = [
-    { to: "/spaces", label: "Spaces", icon: "spaces" as const },
-    { to: "/sessions", label: "Sessions", icon: "sessions" as const },
-    { to: "/quiz-results", label: "Quiz results", icon: "quizzes" as const },
-    { to: "/library", label: "Library", icon: "library" as const },
-    { to: "/settings", label: "Settings", icon: "settings" as const },
-  ];
+  // Links by account type. The server checks every page's data too; this only hides links.
+  const role = user?.role;
+  const navItems: Array<{ to: string; label: string; icon: IconName }> =
+    role === "student" || role === "parent"
+      ? [{ to: "/my-classes", label: "My classes", icon: "classes" }]
+      : [
+          { to: "/spaces", label: "Spaces", icon: "spaces" },
+          ...(role === "admin"
+            ? [
+                { to: "/users", label: "Users", icon: "users" as const },
+                { to: "/teachers", label: "Teachers", icon: "teachers" as const },
+                { to: "/students", label: "Students", icon: "students" as const },
+                { to: "/parents", label: "Parents", icon: "parents" as const },
+              ]
+            : []),
+          { to: "/sessions", label: "Sessions", icon: "sessions" },
+          { to: "/quiz-results", label: "Quiz results", icon: "quizzes" },
+          { to: "/library", label: "Library", icon: "library" },
+          { to: "/settings", label: "Settings", icon: "settings" },
+        ];
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <Link className="sidebar-brand" to="/spaces"><Logo /></Link>
+        <Link className="sidebar-brand" to={homePathFor(role)}><Logo /></Link>
         <p className="sidebar-label">WORKSPACE</p>
         <nav className="side-nav" aria-label="Workspace">
-          {navItems
-            .filter((item) =>
-              (item.to !== "/library" && item.to !== "/quiz-results")
-              || user?.role === "admin"
-              || user?.role === "tutor")
-            .map((item) => (
+          {navItems.map((item) => (
             <NavLink
               className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
               key={item.to}
@@ -494,15 +581,11 @@ function AppShell() {
             ))}
         </nav>
         <div className="sidebar-bottom">
-          <div className="low-data-card">
-            <span className="sparkle" aria-hidden="true">✧</span>
-            <div><strong>Built for low data</strong><p>Audio and boards stay first.</p></div>
-          </div>
           <div className="sidebar-profile">
             {user && <Initials name={user.name} />}
             <div className="profile-copy">
               <strong>{user?.name}</strong>
-              <span>{user?.role}</span>
+              <span>{user ? accountTypeLabel(user.role) : ""}</span>
             </div>
             <button
               aria-label="Open account menu"
@@ -518,7 +601,6 @@ function AppShell() {
       <div className="main-column">
         <header className="topbar">
           <div className="welcome">
-            <span>Virtual classroom</span>
             <strong>Welcome back, {firstName}</strong>
           </div>
           <div className="account-area">
@@ -529,13 +611,13 @@ function AppShell() {
               type="button"
             >
               {user && <Initials name={user.name} />}
-              <span className="account-role">{user?.role}</span>
+              <span className="account-role">{user ? accountTypeLabel(user.role) : ""}</span>
               <span aria-hidden="true" className="chevron">›</span>
             </button>
             {menuOpen && (
               <div className="account-menu">
                 <strong>{user?.name}</strong>
-                <span>{user?.role}</span>
+                <span>{user ? accountTypeLabel(user.role) : ""}</span>
                 <button onClick={handleLogout} type="button">Log out</button>
               </div>
             )}
@@ -596,7 +678,8 @@ function SpacesPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user?.role === "admin";
-  const canCreate = isAdmin || user?.role === "tutor";
+  // Only an Admin creates, renames or deletes spaces. A Teacher sees the spaces assigned to them.
+  const canCreate = isAdmin;
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -718,27 +801,18 @@ function SpacesPage() {
     }
   }
 
-  async function enterSpace(space: Space) {
+  // Entering uses the space id, so the guest invite link stays the same. The join page makes the
+  // one request that opens the class and lets you in.
+  function enterSpace(space: Space) {
     setActionError("");
-    setBusySpaceId(space.id);
-    try {
-      const { link } = await createSpaceLink(space.id, "invite");
-      const joinUrl = new URL(link, window.location.origin);
-      navigate(`${joinUrl.pathname}${joinUrl.search}`);
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "Unable to open this space.");
-    } finally {
-      setBusySpaceId(null);
-    }
+    navigate(`/join?space=${encodeURIComponent(space.id)}`);
   }
 
   return (
     <section className="spaces-page">
       <div className="page-heading">
         <div>
-          <span className="eyebrow">YOUR CLASSROOMS</span>
           <h1>Spaces</h1>
-          <p>Permanent rooms where your class keeps its boards, files and chat.</p>
         </div>
         {canCreate && (
           <button
@@ -749,15 +823,6 @@ function SpacesPage() {
             <Plus aria-hidden="true" size={18} /> New space
           </button>
         )}
-      </div>
-      <div className="notice-card">
-        <span className="notice-icon" aria-hidden="true">
-          <Icon name="sessions" />
-        </span>
-        <div>
-          <strong>Classes happen whenever you enter a space</strong>
-          <p>There is no scheduling in version 1. Share each space&apos;s permanent invite link once and reuse it.</p>
-        </div>
       </div>
       <div className="spaces-toolbar">
         <label className="search-box">
@@ -771,17 +836,19 @@ function SpacesPage() {
           />
         </label>
         <div className="toolbar-actions">
-          <label className="select-control">
-            <span className="sr-only">Space scope</span>
-            <select
-              aria-label="Space scope"
-              onChange={(event) => setScope(event.target.value as SpaceScope)}
-              value={scope}
-            >
-              <option value="all">All spaces</option>
-              <option value="mine">My spaces</option>
-            </select>
-          </label>
+          {isAdmin && (
+            <label className="select-control">
+              <span className="sr-only">Space scope</span>
+              <select
+                aria-label="Space scope"
+                onChange={(event) => setScope(event.target.value as SpaceScope)}
+                value={scope}
+              >
+                <option value="all">All spaces</option>
+                <option value="mine">My spaces</option>
+              </select>
+            </label>
+          )}
           <label className="select-control">
             <span className="sr-only">Sort spaces</span>
             <select
@@ -827,8 +894,10 @@ function SpacesPage() {
         </div>
       ) : spaces.length === 0 ? (
         <div className="spaces-state">
-          <strong>No spaces yet</strong>
-          <p>{search ? "No spaces match your search." : "Create a space to get your classroom started."}</p>
+          <strong>{isAdmin ? "No spaces yet" : "No spaces assigned to you yet"}</strong>
+          {(search || isAdmin) && (
+            <p>{search ? "No spaces match your search." : "Create a space to get your classroom started."}</p>
+          )}
         </div>
       ) : (
         <div className={`space-grid ${view === "list" ? "list-view" : ""}`}>
@@ -876,16 +945,18 @@ function SpacesPage() {
                         <button onClick={() => void copySpaceLink(space, "invite")} role="menuitem" type="button">
                           Copy invite link
                         </button>
-                        <button
-                          onClick={() => {
-                            setMenuSpaceId(null);
-                            openDialog({ kind: "rename", space });
-                          }}
-                          role="menuitem"
-                          type="button"
-                        >
-                          Rename
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => {
+                              setMenuSpaceId(null);
+                              openDialog({ kind: "rename", space });
+                            }}
+                            role="menuitem"
+                            type="button"
+                          >
+                            Rename
+                          </button>
+                        )}
                         <button onClick={() => void copySpaceLink(space, "observer")} role="menuitem" type="button">
                           Copy observer link
                         </button>
@@ -1133,15 +1204,14 @@ function SessionsPage() {
     <section className="sessions-page">
       <div className="sessions-heading">
         <h1>Sessions</h1>
-        <p>Every class held in your spaces, newest first.</p>
       </div>
       <div className="sessions-filters">
         <label className="search-box sessions-search">
           <Search aria-hidden="true" size={17} />
           <input
-            aria-label="Search space, tutor or learner"
+            aria-label="Search space, teacher or learner"
             onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Search space, tutor or learner"
+            placeholder="Search space, teacher or learner"
             type="search"
             value={searchInput}
           />
@@ -1158,13 +1228,13 @@ function SessionsPage() {
           </select>
         </label>
         <label className="select-control sessions-select">
-          <span className="sr-only">Filter by tutor</span>
+          <span className="sr-only">Filter by teacher</span>
           <select
-            aria-label="Filter by tutor"
+            aria-label="Filter by teacher"
             onChange={(event) => setTutorName(event.target.value)}
             value={tutorName}
           >
-            <option value="">All tutors</option>
+            <option value="">All teachers</option>
             {tutorNames.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
@@ -1215,7 +1285,7 @@ function SessionsPage() {
                       <strong>{formatDuration(session.durationMinutes, session.status)}</strong>
                     </span>
                     <span className="session-metric session-tutor">
-                      <span>Tutor</span>
+                      <span>Teacher</span>
                       <strong>{session.tutorName ?? "—"}</strong>
                     </span>
                     <span className="session-metric session-participants">
@@ -1295,8 +1365,8 @@ function readParticipantRole(participant: LiveKitParticipant): ClassRole | null 
 }
 
 function formatClassRole(role: ClassRole | null): string {
-  if (role === "admin") return "Tutor";
-  if (role === "tutor") return "Tutor";
+  if (role === "admin") return "Teacher";
+  if (role === "tutor") return "Teacher";
   if (role === "student") return "Student";
   if (role === "guest") return "Guest";
   return "Participant";
@@ -1687,7 +1757,7 @@ function RoomTestPage() {
           } else if (statusResult.status === "fulfilled" && statusResult.value.status === "waiting") {
             setError("Waiting to be admitted.");
           } else if (statusResult.status === "fulfilled" && statusResult.value.status === "denied") {
-            setError("The tutor didn’t let you in.");
+            setError("The teacher didn’t let you in.");
           } else {
             setError("You need to join a class first.");
           }
@@ -2948,7 +3018,7 @@ function RoomTestControls({
             "type" in parsed &&
             parsed.type === "microphone-muted"
           ) {
-            setPermissionNotice("Your tutor muted your microphone.");
+            setPermissionNotice("Your teacher muted your microphone.");
             if (permissionNoticeTimerRef.current !== null) {
               window.clearTimeout(permissionNoticeTimerRef.current);
             }
@@ -3955,7 +4025,7 @@ function RoomTestControls({
               ? "Students follow your board view"
               : leadingState.byMe
                 ? "On: students follow your view"
-                : `On: ${leadingState.leaderName ?? "another tutor"} is leading`}
+                : `On: ${leadingState.leaderName ?? "another teacher"} is leading`}
           </small>
         </span>
         <i className={leadingState.active ? "enabled" : ""} />
@@ -5395,8 +5465,8 @@ function RoomTestControls({
                         canAttachChatFile
                           ? "Attach a file"
                           : myPermissions.chat
-                            ? "Your tutor hasn’t allowed file uploads"
-                            : "Your tutor has turned this off"
+                            ? "Your teacher hasn’t allowed file uploads"
+                            : "Your teacher has turned this off"
                       }
                       type="button"
                     >
@@ -5415,21 +5485,21 @@ function RoomTestControls({
                       }}
                       placeholder="Write a message…"
                       rows={2}
-                      title={!myPermissions.chat ? "Your tutor has turned this off" : undefined}
+                      title={!myPermissions.chat ? "Your teacher has turned this off" : undefined}
                       value={chatDraft}
                     />
                     <button
                       aria-label="Send message"
                       className="classroom-chat-send"
                       disabled={!myPermissions.chat || (!chatDraft.trim() && !chatFile) || chatSending || chatDraft.trim().length > 2000}
-                      title={!myPermissions.chat ? "Your tutor has turned this off" : "Send message"}
+                      title={!myPermissions.chat ? "Your teacher has turned this off" : "Send message"}
                       type="submit"
                     >
                       <Send aria-hidden="true" size={16} />
                     </button>
                   </form>
                   {!myPermissions.chat && (
-                    <p className="classroom-chat-observer-note">Your tutor has turned this off</p>
+                    <p className="classroom-chat-observer-note">Your teacher has turned this off</p>
                   )}
                 </>
               )}
@@ -5683,7 +5753,7 @@ function RoomTestControls({
                 !canPublish
                   ? "Observers cannot share"
                   : !myPermissions.screenShare
-                    ? "Your tutor has turned this off"
+                    ? "Your teacher has turned this off"
                     : screenSharePending
                       ? "Waiting for screen selection"
                       : isScreenShareEnabled
@@ -5696,12 +5766,12 @@ function RoomTestControls({
             </button>
           )}
           {(!isPhone || canUseMicrophone) && (
-            <button aria-label={isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on"} className={isMicrophoneEnabled ? "" : "control-off"} disabled={!canUseMicrophone} onClick={() => void toggleMicrophone()} title={!canPublish ? "Observers cannot publish" : !myPermissions.microphone ? "Your tutor has turned this off" : (isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on")} type="button">
+            <button aria-label={isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on"} className={isMicrophoneEnabled ? "" : "control-off"} disabled={!canUseMicrophone} onClick={() => void toggleMicrophone()} title={!canPublish ? "Observers cannot publish" : !myPermissions.microphone ? "Your teacher has turned this off" : (isMicrophoneEnabled ? "Mute microphone" : "Turn microphone on")} type="button">
               {isMicrophoneEnabled ? <Mic aria-hidden="true" size={17} /> : <MicOff aria-hidden="true" size={17} />}
             </button>
           )}
           {(!isPhone || canUseCamera) && (
-            <button aria-label={isCameraEnabled ? "Turn camera off" : "Turn camera on"} className={isCameraEnabled ? "" : "control-off"} disabled={!canUseCamera} onClick={() => void toggleCamera()} title={!canPublish ? "Observers cannot publish" : !myPermissions.camera ? "Your tutor has turned this off" : (isCameraEnabled ? "Turn camera off" : "Turn camera on")} type="button">
+            <button aria-label={isCameraEnabled ? "Turn camera off" : "Turn camera on"} className={isCameraEnabled ? "" : "control-off"} disabled={!canUseCamera} onClick={() => void toggleCamera()} title={!canPublish ? "Observers cannot publish" : !myPermissions.camera ? "Your teacher has turned this off" : (isCameraEnabled ? "Turn camera off" : "Turn camera on")} type="button">
               {isCameraEnabled ? <Video aria-hidden="true" size={17} /> : <CameraOff aria-hidden="true" size={17} />}
             </button>
           )}
@@ -5716,7 +5786,7 @@ function RoomTestControls({
                 classRole === "observer"
                   ? "Observers cannot raise a hand"
                   : !myPermissions.raiseHand && !myHandRaised
-                    ? "Your tutor has turned this off"
+                    ? "Your teacher has turned this off"
                     : myHandRaised ? "Lower hand" : "Raise hand"
               }
               type="button"
@@ -5753,7 +5823,7 @@ function RoomTestControls({
                 classRole === "observer"
                   ? "Observers cannot send reactions"
                   : !myPermissions.reactions
-                    ? "Your tutor has turned this off"
+                    ? "Your teacher has turned this off"
                     : "Reactions"
               }
               type="button"
@@ -5952,6 +6022,8 @@ function JoinPage() {
   const navigate = useNavigate();
   const query = new URLSearchParams(location.search);
   const token = query.get("token");
+  /** Set when an Admin or Teacher enters their own space from the Spaces page (no invite link). */
+  const enterSpaceId = token ? null : query.get("space");
   const joinPath = `${location.pathname}${location.search}`;
   const observer = query.get("observer") === "1";
   const [step, setStep] = useState<JoinStep>("checking");
@@ -5962,6 +6034,11 @@ function JoinPage() {
   const [attempt, setAttempt] = useState(0);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [signedInName, setSignedInName] = useState("");
+  /**
+   * The one "enter space" request for this attempt. React runs page setup twice in development,
+   * so both runs share this request instead of letting the person in twice.
+   */
+  const enterRequestRef = useRef<{ key: string; promise: ReturnType<typeof enterSpaceAsHost> } | null>(null);
 
   useSessionEnded(null, joinPath);
 
@@ -5972,6 +6049,47 @@ function JoinPage() {
     setSessionId(null);
 
     async function initialize() {
+      if (!token && enterSpaceId) {
+        const key = `${enterSpaceId}:${attempt}`;
+        if (enterRequestRef.current?.key !== key) {
+          enterRequestRef.current = { key, promise: enterSpaceAsHost(enterSpaceId) };
+        }
+        try {
+          const result = await enterRequestRef.current.promise;
+          if (!active) return;
+          setSpaceName(result.session.spaceName);
+          navigate("/lobby", {
+            replace: true,
+            state: {
+              spaceName: result.session.spaceName,
+              sessionId: result.session.id,
+              fromJoin: true,
+              joinPath,
+            },
+          });
+        } catch (cause) {
+          if (!active) return;
+          if (cause instanceof ApiError && cause.status === 401) {
+            navigate("/sign-in", {
+              replace: true,
+              state: { from: { pathname: location.pathname, search: location.search } },
+            });
+            return;
+          }
+          if (cause instanceof ApiError && cause.status === 403 && cause.message.includes("removed")) {
+            setStep("removed");
+            return;
+          }
+          setError(
+            cause instanceof ApiError && (cause.status === 403 || cause.status === 404)
+              ? cause.message
+              : joinFailureMessage(cause, "We couldn’t open this space. Check your connection and try again."),
+          );
+          setStep("error");
+        }
+        return;
+      }
+
       if (!token) {
         setStep("invalid");
         return;
@@ -6067,7 +6185,7 @@ function JoinPage() {
     return () => {
       active = false;
     };
-  }, [attempt, joinPath, location.search, navigate, observer, token]);
+  }, [attempt, enterSpaceId, joinPath, location.pathname, location.search, navigate, observer, token]);
 
   useEffect(() => {
     if (step !== "waiting" || !sessionId) return;
@@ -6165,6 +6283,9 @@ function JoinPage() {
       if (cause instanceof ApiError && cause.status === 403 && cause.message.includes("removed")) {
         clearGuestToken();
         setStep("removed");
+      } else if (cause instanceof ApiError && cause.status === 403) {
+        // For example a Teacher opening another Teacher's space: the server says why.
+        setError(cause.message);
       } else {
         setError(joinFailureMessage(cause, "We couldn’t join this class. Check your connection and try again."));
       }
@@ -6204,7 +6325,7 @@ function JoinPage() {
   if (step === "checking") {
     return (
       <JoinPageFrame>
-        <p className="join-loading">Checking your invite...</p>
+        <p className="join-loading">{enterSpaceId ? "Opening your space..." : "Checking your invite..."}</p>
       </JoinPageFrame>
     );
   }
@@ -6235,10 +6356,9 @@ function JoinPage() {
     return (
       <JoinPageFrame>
         <div className="join-icon"><UsersRound aria-hidden="true" size={25} /></div>
-        <span className="eyebrow">ALMOST THERE</span>
         <h1>Waiting to be let in</h1>
         <p className="join-space-name">{spaceName}</p>
-        <p className="waiting-copy">The tutor will let you in shortly. Keep this page open, we’ll bring you in automatically.</p>
+        <p className="waiting-copy">The teacher will let you in shortly. Keep this page open, we’ll bring you in automatically.</p>
         <div aria-label="Waiting" className="waiting-dots"><i /><i /><i /></div>
         <p className="waiting-tip">Your camera and microphone stay off until you’re in.</p>
         {error && <p className="join-error" role="alert">{error}</p>}
@@ -6253,7 +6373,7 @@ function JoinPage() {
     return (
       <JoinPageFrame>
         <div className="join-icon"><UsersRound aria-hidden="true" size={25} /></div>
-        <h1>The tutor couldn’t let you in this time</h1>
+        <h1>The teacher couldn’t let you in this time</h1>
         <button className="join-back-link" onClick={() => navigate(-1)} type="button">
           <span aria-hidden="true">‹</span> Back
         </button>
@@ -6280,7 +6400,6 @@ function JoinPage() {
           <span aria-hidden="true">‹</span> Back
         </button>
         <div className="join-icon"><Video aria-hidden="true" size={25} /></div>
-        <span className="eyebrow">READY TO JOIN</span>
         <h1>You’re joining as<br />{signedInName || user?.name || "you"}</h1>
         <p className="join-space-name">{spaceName}</p>
         {error && <p className="join-error" role="alert">{error}</p>}
@@ -6332,7 +6451,6 @@ function JoinPage() {
           Join with Email
         </Link>
       </form>
-      <p className="join-hint guest-hint"><Wifi aria-hidden="true" size={14} /> Optimised for low-bandwidth connections</p>
     </JoinPageFrame>
   );
 }
@@ -6348,7 +6466,6 @@ function JoinPageFrame({
     <main className={`join-page${className ? ` ${className}` : ""}`}>
       <header className="signin-brand"><Logo /></header>
       <section className="join-card">{children}</section>
-      <p className="low-data-note"><Wifi aria-hidden="true" size={15} /> Optimised for low-bandwidth connections</p>
     </main>
   );
 }
@@ -6841,7 +6958,7 @@ function AuthLoading() {
 export function App() {
   const { status } = useAuth();
   const location = useLocation();
-  const publicFlowPaths = ["/join", "/room-test", "/lobby", "/left", "/ended"];
+  const publicFlowPaths = ["/join", "/room-test", "/lobby", "/left", "/ended", "/accept-invite"];
   if (status !== "ready" && !publicFlowPaths.includes(location.pathname)) {
     return <AuthLoading />;
   }
@@ -6850,6 +6967,7 @@ export function App() {
     <Routes>
       <Route path="/sign-in" element={<SignInPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/accept-invite" element={<AcceptInvitePage logo={<Logo />} />} />
       <Route path="/join" element={<JoinPage />} />
       <Route path="/room-test" element={<RoomTestPage />} />
       <Route path="/lobby" element={<LobbyPage />} />
@@ -6862,13 +6980,23 @@ export function App() {
           </ProtectedRoute>
         }
       >
-        <Route path="/spaces" element={<SpacesPage />} />
-        <Route path="/sessions" element={<SessionsPage />} />
-        <Route path="/quiz-results" element={<QuizRecordsPage />} />
-        <Route path="/library" element={<LibraryPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/spaces" element={<RequireRole roles={["admin", "tutor"]}><SpacesPage /></RequireRole>} />
+        <Route path="/sessions" element={<RequireRole roles={["admin", "tutor"]}><SessionsPage /></RequireRole>} />
+        <Route path="/quiz-results" element={<RequireRole roles={["admin", "tutor"]}><QuizRecordsPage /></RequireRole>} />
+        <Route path="/library" element={<RequireRole roles={["admin", "tutor"]}><LibraryPage /></RequireRole>} />
+        <Route path="/settings" element={<RequireRole roles={["admin", "tutor"]}><SettingsPage /></RequireRole>} />
+        <Route path="/users" element={<RequireRole roles={["admin"]}><UsersPage kind="users" /></RequireRole>} />
+        <Route path="/users/new" element={<RequireRole roles={["admin"]}><AddUserPage kind="users" /></RequireRole>} />
+        <Route path="/users/:userId" element={<RequireRole roles={["admin"]}><UserDetailPage /></RequireRole>} />
+        <Route path="/teachers" element={<RequireRole roles={["admin"]}><UsersPage kind="teachers" /></RequireRole>} />
+        <Route path="/teachers/new" element={<RequireRole roles={["admin"]}><AddUserPage kind="teachers" /></RequireRole>} />
+        <Route path="/students" element={<RequireRole roles={["admin"]}><UsersPage kind="students" /></RequireRole>} />
+        <Route path="/students/new" element={<RequireRole roles={["admin"]}><AddUserPage kind="students" /></RequireRole>} />
+        <Route path="/parents" element={<RequireRole roles={["admin"]}><UsersPage kind="parents" /></RequireRole>} />
+        <Route path="/parents/new" element={<RequireRole roles={["admin"]}><AddUserPage kind="parents" /></RequireRole>} />
+        <Route path="/my-classes" element={<RequireRole roles={["student", "parent"]}><MyClassesPage /></RequireRole>} />
       </Route>
-      <Route path="*" element={<Navigate to="/spaces" replace />} />
+      <Route path="*" element={<HomeRedirect />} />
     </Routes>
   );
 }

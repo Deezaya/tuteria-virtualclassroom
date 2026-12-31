@@ -110,7 +110,6 @@ export function QuizRecordsPage() {
     <section className="sessions-page quiz-records-page">
       <div className="sessions-heading">
         <h1>Quiz results</h1>
-        <p>Every quiz run in your spaces, newest first: who launched it and how each student did.</p>
       </div>
 
       <div className="quiz-records-filters">
@@ -159,7 +158,7 @@ export function QuizRecordsPage() {
       ) : runs.length === 0 ? (
         <div className="sessions-state">
           <strong>No quiz results yet</strong>
-          <p>{spaceId || student ? "No quizzes match these filters." : "Quizzes appear here once a tutor starts one in class."}</p>
+          <p>{spaceId || student ? "No quizzes match these filters." : "Quizzes appear here once a teacher starts one in class."}</p>
         </div>
       ) : (
         <>

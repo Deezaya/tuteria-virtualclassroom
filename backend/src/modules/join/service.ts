@@ -28,10 +28,27 @@ export async function getOptionalUser(request: FastifyRequest) {
   const userId = request.user.sub;
   if (!userId) return null;
 
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, role: true },
+    select: { id: true, name: true, role: true, deactivatedAt: true },
   });
+  // A deactivated account counts as not signed in.
+  if (!user || user.deactivatedAt) return null;
+  return { id: user.id, name: user.name, role: user.role };
+}
+
+/**
+ * The signed-in account id from the login cookie, checked but without a database trip.
+ * Cookie only: a guest token left in the browser (sent as a Bearer header) must not hide the account.
+ */
+export async function getSignedInUserId(request: FastifyRequest): Promise<string | null> {
+  if (!request.cookies.token) return null;
+  try {
+    await request.jwtVerify({ onlyCookie: true });
+  } catch {
+    return null;
+  }
+  return request.user.sub || null;
 }
 
 export function getGuestTokenPayload(request: FastifyRequest): GuestTokenPayload | null {

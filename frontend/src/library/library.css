@@ -22,6 +22,11 @@
   font-size: 13px;
 }
 
+/* No subtitle under the Library heading. */
+.library-heading h1 {
+  margin-bottom: 0;
+}
+
 .library-hidden-input {
   display: none;
 }

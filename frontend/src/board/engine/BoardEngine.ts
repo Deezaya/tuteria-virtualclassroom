@@ -961,7 +961,7 @@ export class BoardEngine implements ToolHost {
   async insertImage(file: Blob, at?: Point, onProgress?: (fraction: number) => void): Promise<void> {
     const assets = this.options.assets;
     if (!this.getEditableModel() || !assets) throw new ImageImportError("You can't add images right now.");
-    if (!this.allowedToUpload) throw new ImageImportError("Your tutor hasn't allowed file uploads.");
+    if (!this.allowedToUpload) throw new ImageImportError("Your teacher hasn't allowed file uploads.");
     const prepared = await prepareImage(file);
     const { assetId, key } = await assets.upload(prepared.blob, "image", onProgress);
     const model = this.getEditableModel();

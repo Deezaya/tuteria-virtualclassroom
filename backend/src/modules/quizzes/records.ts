@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, UserRole } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../../db.js";
 import {
@@ -32,7 +32,7 @@ export const quizRecordsQuerySchema = z.object({
 
 export type QuizRecordsQuery = z.infer<typeof quizRecordsQuerySchema>;
 
-type Viewer = { id: string; role: "admin" | "tutor" | "student" };
+type Viewer = { id: string; role: UserRole };
 
 type StudentRecord = {
   key: string;
@@ -57,9 +57,9 @@ type AnswerRow = {
   submittedAt: Date;
 };
 
-/** Admins see every space; tutors see the spaces they created (as on the Sessions page). */
+/** Admins see every space; a Teacher sees the spaces assigned to them (as on the Sessions page). */
 function spacesFor(viewer: Viewer): Prisma.SpaceWhereInput {
-  return viewer.role === "admin" ? {} : { creatorId: viewer.id };
+  return viewer.role === "admin" ? {} : { teacherId: viewer.id };
 }
 
 function studentKey(person: { id: string; userId: string | null }): string {

@@ -1,0 +1,497 @@
+/* Users, Teachers, Students and Parents pages, Add user and the user page.
+   Built from the app's own colours, radii and controls (see styles.css). */
+
+.users-page {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 22px;
+}
+
+/* Add user, Add teacher, Add student, Add parent: one centred column. */
+.users-page.is-narrow {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.users-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.users-heading h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -1px;
+}
+
+.users-heading p,
+.users-note {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.users-note {
+  margin: 0;
+}
+
+.users-crumbs {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.users-crumbs a {
+  color: var(--brand-blue);
+  font-weight: 600;
+}
+
+/* Toolbar: search and type filters */
+
+.users-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.users-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.users-chip {
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.users-chip:hover {
+  background: #f5f8fd;
+}
+
+.users-chip[aria-pressed="true"] {
+  border-color: var(--brand-blue);
+  background: var(--brand-blue);
+  color: #fff;
+}
+
+/* The list */
+
+.users-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #fff;
+}
+
+.users-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+}
+
+.users-table th,
+.users-table td {
+  padding: 13px 18px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.users-table thead th {
+  background: #f8fafd;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.users-table tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+.users-table tbody th {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.users-table td {
+  color: #4b5d7c;
+  font-size: 13px;
+}
+
+.users-table td:last-child {
+  text-align: right;
+}
+
+.users-open {
+  min-height: 36px;
+  padding: 0 16px;
+}
+
+.users-badge {
+  display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef2f8;
+  color: #3d4f6e;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.users-status {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.users-status.active {
+  color: var(--ink);
+}
+
+.users-status.invited {
+  color: var(--muted);
+}
+
+.users-status.invite-expired {
+  color: #b55a1f;
+}
+
+.users-status.deactivated {
+  color: var(--brand-error);
+}
+
+/* Add user and the user page */
+
+.users-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  align-items: start;
+  gap: 20px;
+}
+
+.users-card {
+  padding: 22px;
+  border: 1px solid #e3eaf4;
+  border-radius: 20px;
+  background: #fff;
+}
+
+.users-card + .users-card {
+  margin-top: 16px;
+}
+
+.users-card h2 {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.users-card h2 + .users-note {
+  margin: -6px 0 12px;
+}
+
+.users-step + .users-step {
+  margin-top: 22px;
+}
+
+.users-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.users-kind-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.users-type-card {
+  display: flex;
+  min-height: 78px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.users-type-card strong {
+  font-size: 14px;
+}
+
+.users-type-card span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.users-type-card[aria-pressed="true"] {
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 1px var(--brand-blue);
+}
+
+.users-type-card:disabled {
+  border-style: dashed;
+  background: #f8fafd;
+  cursor: not-allowed;
+}
+
+.users-soon {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2f8;
+  color: #3d4f6e;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.users-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.users-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.users-field > span,
+.users-field legend {
+  color: #20385e;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.users-field input,
+.users-field select {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid #d8e0ec;
+  border-radius: 12px;
+  outline: none;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.users-field input:focus,
+.users-field select:focus {
+  border-color: var(--brand-blue);
+  box-shadow: 0 0 0 3px rgba(0, 84, 229, 0.11);
+}
+
+.users-field input:read-only {
+  background: #f8fafd;
+}
+
+fieldset.users-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.users-field-wide {
+  grid-column: 1 / -1;
+}
+
+.users-invite-line {
+  margin-top: 12px;
+}
+
+.users-space-list {
+  display: flex;
+  max-height: 210px;
+  flex-direction: column;
+  overflow-y: auto;
+  border: 1px solid #d8e0ec;
+  border-radius: 12px;
+}
+
+.users-space-list label {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.users-space-list label + label {
+  border-top: 1px solid #edf1f7;
+}
+
+.users-space-list small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.users-space-list input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand-blue);
+}
+
+.users-info {
+  padding: 12px 14px;
+  border: 1px solid #e3eaf4;
+  border-radius: 14px;
+  background: #f8fafd;
+  color: #4b5d7c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.users-info strong {
+  color: var(--ink);
+}
+
+.users-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.users-actions.start {
+  justify-content: flex-start;
+  margin-top: 12px;
+}
+
+.users-error {
+  margin: 12px 0 0;
+  color: var(--brand-error);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.users-success {
+  margin: 12px 0 0;
+  color: #1f6f50;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.users-link-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.users-link-row input {
+  min-width: 0;
+  flex: 1;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid #d8e0ec;
+  border-radius: 12px;
+  background: #f8fafd;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+/* Side panel */
+
+.users-aside h2 {
+  margin: 0 0 14px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.users-detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.users-spaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.users-state {
+  padding: 30px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.users-state strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--ink);
+}
+
+.users-state .secondary-button {
+  margin-top: 12px;
+}
+
+@media (max-width: 1120px) {
+  .users-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .users-heading {
+    flex-direction: column;
+  }
+
+  .users-type-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .users-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* No zoom-on-focus on phones. */
+  .users-field input,
+  .users-field select {
+    font-size: 16px;
+  }
+
+  .users-link-row {
+    flex-direction: column;
+  }
+}

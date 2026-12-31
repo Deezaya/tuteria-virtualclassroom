@@ -103,7 +103,7 @@ async function requireSessionHost(
 ): Promise<boolean> {
   const host = await findSessionHost(request, sessionId);
   if (host) return true;
-  reply.code(403).send({ message: "Only an admitted tutor or admin can manage this session" });
+  reply.code(403).send({ message: "Only an admitted teacher or admin can manage this session" });
   return false;
 }
 
@@ -444,7 +444,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
         ...(spaceId ? { spaceId } : {}),
         ...(Object.keys(startedAt).length ? { startedAt } : {}),
         ...(request.currentUser.role === "tutor"
-          ? { space: { creatorId: request.currentUser.id } }
+          ? { space: { teacherId: request.currentUser.id } }
           : {}),
         ...(search
           ? {
@@ -583,7 +583,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
         where: { id: parsed.data.sessionId },
         select: {
           id: true,
-          space: { select: { creatorId: true } },
+          space: { select: { teacherId: true } },
           participants: {
             orderBy: { joinedAt: "asc" },
             select: {
@@ -600,7 +600,7 @@ export const sessionRoutes: FastifyPluginAsync = async (app) => {
       if (!session) return reply.code(404).send({ message: "Session not found" });
       if (
         request.currentUser.role !== "admin" &&
-        session.space.creatorId !== request.currentUser.id
+        session.space.teacherId !== request.currentUser.id
       ) {
         return reply.code(403).send({ message: "Forbidden" });
       }

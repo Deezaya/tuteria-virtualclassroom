@@ -209,7 +209,7 @@ export function LibraryPage() {
     return (
       <section className="library-page">
         <h1>Library</h1>
-        <p className="library-state" role="alert">The Library is available to tutors and admins.</p>
+        <p className="library-state" role="alert">The Library is available to teachers and admins.</p>
       </section>
     );
   }
@@ -218,7 +218,6 @@ export function LibraryPage() {
     <section className="library-page">
       <header className="library-heading">
         <h1>Library</h1>
-        <p>Files you add to boards are kept here.</p>
       </header>
 
       <input

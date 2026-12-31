@@ -47,7 +47,7 @@ export function useBoardImport(
         return;
       }
       if (!engine.canAddPdf()) {
-        onNotice("Only tutors can add PDFs.");
+        onNotice("Only teachers can add PDFs.");
         return;
       }
       if (file.size > MAX_PDF_BYTES) {

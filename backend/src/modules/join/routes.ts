@@ -4,7 +4,13 @@ import { z } from "zod";
 import { prisma } from "../../db.js";
 import { config } from "../../config.js";
 import { defaultPermissions } from "../sessions/permissions.js";
-import { resolveSettingsForNewClass } from "../settings/service.js";
+import {
+  applySettings,
+  getOrganisationSettings,
+  readSparseSettings,
+  resolveSettingsForNewClass,
+} from "../settings/service.js";
+import { canRunSpace } from "../spaces/service.js";
 import { publishWaitingListChanged } from "../sessions/service.js";
 import { emitJoinStatus, subscribeToJoinStatus } from "./events.js";
 import {
@@ -12,6 +18,7 @@ import {
   getGuestTokenPayload,
   getOptionalUser,
   getParticipantId,
+  getSignedInUserId,
   guestTokenAudience,
   hashJoinToken,
 } from "./service.js";
@@ -24,6 +31,10 @@ const joinBodySchema = z.object({
   token: z.string().trim().min(1).max(128),
   name: z.string().trim().min(1).max(120).optional(),
 });
+const spaceParamsSchema = z.object({ spaceId: z.string().uuid() });
+
+/** Shown when a signed-in account may not enter this space (for example another Teacher's space). */
+const NOT_ALLOWED = "You are not allowed into this class.";
 
 const errorResponse = {
   type: "object",
@@ -121,7 +132,7 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
         }),
         prisma.space.findUnique({
             where: { inviteTokenHash: tokenHash },
-            select: { id: true, name: true },
+            select: { id: true, name: true, teacherId: true },
         }),
       ]);
       const space = observerSpace ?? inviteSpace;
@@ -140,6 +151,21 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
           select: { id: true, endedAt: true, defaultPermissions: true, waitingRoom: true },
         }),
       ]);
+      // A Teacher may enter only the spaces assigned to them, even with the guest link. Admins
+      // enter any space. The role comes from the database (getOptionalUser), not the login token.
+      if (
+        !observer &&
+        user?.role === "tutor" &&
+        !canRunSpace({ role: user.role, deactivatedAt: null }, user.id, { teacherId: inviteSpace?.teacherId ?? null })
+      ) {
+        return reply.code(403).send({ message: NOT_ALLOWED });
+      }
+      // Parents may only watch a class their child is on. Until that check exists, a signed-in
+      // Parent is never let in with a guest link (they would otherwise join as a student).
+      if (!observer && user?.role === "parent") {
+        return reply.code(403).send({ message: NOT_ALLOWED });
+      }
+
       const currentParticipantId = getParticipantId(request);
       if (!observer && latestSession && !latestSession.endedAt) {
         const previouslyRemoved = await prisma.participant.findFirst({
@@ -277,6 +303,168 @@ export const joinRoutes: FastifyPluginAsync = async (app) => {
           session: { id: session.id, spaceId: space.id, spaceName: space.name },
           participant,
           ...(guestToken ? { guestToken } : {}),
+        });
+    },
+  );
+
+  // "Enter space" for the people who run a space: an Admin, or the Teacher assigned to it.
+  // It uses the space id, so the guest invite link is never replaced. Students and parents
+  // join their classes in a later phase; until then they are refused here.
+  //
+  // Database trips: 1 round of lookups side by side (account, space, open class, "removed"
+  // check, organisation settings), then 1 more to open a new class if none is running, then
+  // 1 to add the person. So 2 when the class is running, 3 when this starts it.
+  app.post(
+    "/spaces/:spaceId/join",
+    {
+      schema: {
+        tags: ["Join"],
+        summary: "Enter a space as its Admin or assigned Teacher",
+        description:
+          "Opens the class if none is running and lets the caller in as host. Refused (403) for anyone who does not run this space. The guest invite link is not changed.",
+        security: [{ cookieAuth: [] }],
+        params: {
+          type: "object",
+          required: ["spaceId"],
+          properties: { spaceId: { type: "string", format: "uuid" } },
+        },
+        response: {
+          201: {
+            type: "object",
+            properties: {
+              session: {
+                type: "object",
+                properties: {
+                  id: { type: "string" },
+                  spaceId: { type: "string" },
+                  spaceName: { type: "string" },
+                },
+                required: ["id", "spaceId", "spaceName"],
+              },
+              participant: {
+                type: "object",
+                properties: {
+                  id: { type: "string" },
+                  classRole: {
+                    type: "string",
+                    enum: ["admin", "tutor", "student", "guest", "observer", "parent"],
+                  },
+                  status: {
+                    type: "string",
+                    enum: ["waiting", "admitted", "denied", "left", "removed"],
+                  },
+                },
+                required: ["id", "classRole", "status"],
+              },
+            },
+            required: ["session", "participant"],
+          },
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+      },
+      config: {
+        rateLimit: {
+          max: 10,
+          timeWindow: "1 minute",
+        },
+      },
+    },
+    async (request, reply) => {
+      const params = spaceParamsSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ message: "Invalid space id" });
+      }
+      const userId = await getSignedInUserId(request);
+      if (!userId) {
+        return reply.code(401).send({ message: "Please sign in to enter this space." });
+      }
+      const spaceId = params.data.spaceId;
+
+      const [account, space, openSession, removed, organisation] = await Promise.all([
+        prisma.user.findUnique({
+          where: { id: userId },
+          select: { id: true, name: true, role: true, deactivatedAt: true },
+        }),
+        prisma.space.findUnique({
+          where: { id: spaceId },
+          select: { id: true, name: true, teacherId: true, settingsOverrides: true },
+        }),
+        prisma.session.findFirst({
+          where: { spaceId, endedAt: null },
+          orderBy: { startedAt: "desc" },
+          select: { id: true },
+        }),
+        prisma.participant.findFirst({
+          where: { userId, status: "removed", session: { spaceId, endedAt: null } },
+          select: { id: true },
+        }),
+        getOrganisationSettings(),
+      ]);
+
+      if (!account) {
+        return reply.code(401).send({ message: "Please sign in to enter this space." });
+      }
+      if (!space) {
+        return reply.code(404).send({ message: "Space not found" });
+      }
+      if (!canRunSpace(account, account.id, space)) {
+        return reply.code(403).send({ message: NOT_ALLOWED });
+      }
+      if (removed) {
+        return reply.code(403).send({ message: "You were removed from this class" });
+      }
+
+      const now = new Date();
+      // A running class keeps the settings it started with. Only a new class reads the Space settings.
+      const session =
+        openSession ??
+        (await (async () => {
+          const startSettings = applySettings(organisation, readSparseSettings(space.settingsOverrides));
+          return prisma.session.create({
+            data: {
+              spaceId: space.id,
+              waitingRoom: startSettings.waitingRoom,
+              defaultPermissions: startSettings.permissions as Prisma.InputJsonValue,
+            },
+            select: { id: true },
+          });
+        })());
+
+      const classRole = account.role === "admin" ? "admin" : "tutor";
+      const [participant] = await Promise.all([
+        prisma.participant.create({
+          data: {
+            sessionId: session.id,
+            userId: account.id,
+            displayName: account.name,
+            classRole,
+            status: "admitted",
+            // Admins and Teachers are never restricted by the Space defaults.
+            permissions: defaultPermissions as Prisma.InputJsonValue,
+            admittedAt: now,
+          },
+          select: { id: true, classRole: true, status: true },
+        }),
+        prisma.space.update({
+          where: { id: space.id },
+          data: { lastUsedAt: now },
+        }),
+      ]);
+
+      return reply
+        .code(201)
+        .setCookie("participant", participant.id, {
+          ...participantCookieOptions,
+          signed: true,
+        })
+        .send({
+          session: { id: session.id, spaceId: space.id, spaceName: space.name },
+          participant,
         });
     },
   );
