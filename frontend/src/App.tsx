@@ -168,6 +168,8 @@ import { QuizLibrary } from "./quizzes/QuizLibrary";
 import { QuizRecordsPage } from "./quizzes/QuizRecordsPage";
 import { QuizRunPanel } from "./quizzes/QuizRunPanel";
 import { LibraryPage } from "./library/LibraryPage";
+import { AssignSpacePanel, type Assigned } from "./spaces/AssignSpacePanel";
+import { AssignSpaceDrawer, ClassListDrawer } from "./spaces/SpaceDrawers";
 import { SettingsPage } from "./settings/SettingsPage";
 import { AcceptInvitePage } from "./users/AcceptInvitePage";
 import { AddUserPage } from "./users/AddUserPage";
@@ -696,6 +698,10 @@ function SpacesPage() {
   const [dialogBusy, setDialogBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [copiedSpaceId, setCopiedSpaceId] = useState<string | null>(null);
+  /** Assign space (Admin) or the class list (Teacher, view only), opened from a space's menu. */
+  const [drawer, setDrawer] = useState<{ kind: "assign" | "students"; space: Space } | null>(null);
+  /** New space: the Teacher and Students chosen before the space exists, sent with it. */
+  const [draftAssigned, setDraftAssigned] = useState<Assigned>({ teacher: null, students: [] });
   const [busySpaceId, setBusySpaceId] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -753,6 +759,7 @@ function SpacesPage() {
 
   function openDialog(nextDialog: SpaceDialog) {
     setDialog(nextDialog);
+    if (nextDialog?.kind === "create") setDraftAssigned({ teacher: null, students: [] });
     setDialogName(nextDialog?.kind === "rename" ? nextDialog.space.name : "");
     setDialogError("");
   }
@@ -764,7 +771,11 @@ function SpacesPage() {
     setDialogBusy(true);
     try {
       if (dialog.kind === "create") {
-        await createSpace(dialogName);
+        // One request: the space with its Teacher and Students.
+        await createSpace(dialogName, {
+          teacherId: draftAssigned.teacher?.id ?? null,
+          studentIds: draftAssigned.students.map((student) => student.id),
+        });
         setDialog(null);
         setReload((count) => count + 1);
       } else if (dialog.kind === "rename") {
@@ -942,6 +953,16 @@ function SpacesPage() {
                     </button>
                     {menuSpaceId === space.id && (
                       <div className="space-dropdown" role="menu">
+                        <button
+                          onClick={() => {
+                            setMenuSpaceId(null);
+                            setDrawer({ kind: isAdmin ? "assign" : "students", space });
+                          }}
+                          role="menuitem"
+                          type="button"
+                        >
+                          {isAdmin ? "Assign space" : "Students"}
+                        </button>
                         <button onClick={() => void copySpaceLink(space, "invite")} role="menuitem" type="button">
                           Copy invite link
                         </button>
@@ -992,7 +1013,12 @@ function SpacesPage() {
             if (event.target === event.currentTarget && !dialogBusy) setDialog(null);
           }}
         >
-          <section aria-labelledby="space-dialog-title" aria-modal="true" className="space-dialog" role="dialog">
+          <section
+            aria-labelledby="space-dialog-title"
+            aria-modal="true"
+            className={`space-dialog${dialog.kind === "create" ? " is-wide" : ""}`}
+            role="dialog"
+          >
             {dialog.kind !== "delete" ? (
               <form onSubmit={submitDialog}>
                 <span className="eyebrow">{dialog.kind === "create" ? "NEW SPACE" : "EDIT SPACE"}</span>
@@ -1005,6 +1031,26 @@ function SpacesPage() {
                   required
                   value={dialogName}
                 />
+                {dialog.kind === "create" && (
+                  <AssignSpacePanel
+                    actions={{
+                      setTeacher: async (next) => setDraftAssigned((current) => ({ ...current, teacher: next })),
+                      addStudent: async (person) =>
+                        setDraftAssigned((current) => ({
+                          ...current,
+                          students: current.students.some((student) => student.id === person.id)
+                            ? current.students
+                            : [...current.students, person],
+                        })),
+                      removeStudent: async (person) =>
+                        setDraftAssigned((current) => ({
+                          ...current,
+                          students: current.students.filter((student) => student.id !== person.id),
+                        })),
+                    }}
+                    value={draftAssigned}
+                  />
+                )}
                 {dialogError && <p className="dialog-error" role="alert">{dialogError}</p>}
                 <div className="dialog-actions">
                   <button className="secondary-button" disabled={dialogBusy} onClick={() => setDialog(null)} type="button">
@@ -1047,6 +1093,8 @@ function SpacesPage() {
           </section>
         </div>
       )}
+      {drawer?.kind === "assign" && <AssignSpaceDrawer onClose={() => setDrawer(null)} space={drawer.space} />}
+      {drawer?.kind === "students" && <ClassListDrawer onClose={() => setDrawer(null)} space={drawer.space} />}
     </section>
   );
 }

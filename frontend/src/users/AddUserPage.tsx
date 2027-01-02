@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -37,11 +38,15 @@ export function AddUserPage({ kind }: { kind: AccountPageKind }) {
   const [spaceIds, setSpaceIds] = useState<string[]>([]);
   const [spaces, setSpaces] = useState<SpaceOption[] | null>(null);
   const [spacesError, setSpacesError] = useState("");
+  /** Filters the loaded space list as you type. No request. */
+  const [spaceFilter, setSpaceFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ user: Account; invite: InviteDelivery } | null>(null);
 
   const wantsSpaces = takesSpaces(type);
+  const filterText = spaceFilter.trim().toLowerCase();
+  const shownSpaces = (spaces ?? []).filter((space) => space.name.toLowerCase().includes(filterText));
 
   // The space list is loaded once, only when a type that takes spaces is chosen.
   useEffect(() => {
@@ -195,24 +200,44 @@ export function AddUserPage({ kind }: { kind: AccountPageKind }) {
                   ) : spaces.length === 0 ? (
                     <p className="users-note">No spaces yet.</p>
                   ) : (
-                    <div className="users-space-list">
-                      {spaces.map((space) => {
-                        // One Teacher per space: a space that has one cannot take another here.
-                        const taken = type === "tutor" && space.teacher !== null;
-                        return (
-                          <label key={space.id}>
-                            <input
-                              checked={spaceIds.includes(space.id)}
-                              disabled={taken}
-                              onChange={() => toggleSpace(space.id)}
-                              type="checkbox"
-                            />
-                            {space.name}
-                            {taken && <small>Teacher: {space.teacher?.name}</small>}
-                          </label>
-                        );
-                      })}
-                    </div>
+                    <>
+                      <label className="search-box users-space-search">
+                        <Search aria-hidden="true" size={17} />
+                        <input
+                          aria-label="Search spaces"
+                          onChange={(event) => setSpaceFilter(event.target.value)}
+                          // Enter must not send the invite.
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") event.preventDefault();
+                          }}
+                          placeholder="Search spaces"
+                          type="search"
+                          value={spaceFilter}
+                        />
+                      </label>
+                      {shownSpaces.length === 0 ? (
+                        <p className="users-note">No spaces match.</p>
+                      ) : (
+                        <div className="users-space-list">
+                          {shownSpaces.map((space) => {
+                            // One Teacher per space: a space that has one cannot take another here.
+                            const taken = type === "tutor" && space.teacher !== null;
+                            return (
+                              <label key={space.id}>
+                                <input
+                                  checked={spaceIds.includes(space.id)}
+                                  disabled={taken}
+                                  onChange={() => toggleSpace(space.id)}
+                                  type="checkbox"
+                                />
+                                {space.name}
+                                {taken && <small>Teacher: {space.teacher?.name}</small>}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
                   )}
                 </fieldset>
               )}

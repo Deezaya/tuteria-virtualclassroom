@@ -3,13 +3,18 @@ import { z } from "zod";
 import { prisma } from "../../db.js";
 import { requireRoles } from "../../plugins/auth.js";
 import { getConnectedParticipantIds } from "../sessions/presence.js";
+import { AssignmentError, checkNewSpaceAssignments } from "../space-assignments/service.js";
 import { createSpaceToken, hashSpaceToken } from "./service.js";
 
-const createSpaceSchema = z.object({
+const renameSpaceSchema = z.object({
   name: z.string().trim().min(1).max(120),
 });
 
-const renameSpaceSchema = createSpaceSchema;
+/** New space: a name, and optionally its Teacher and Students. */
+const createSpaceSchema = renameSpaceSchema.extend({
+  teacherId: z.string().uuid().nullable().optional(),
+  studentIds: z.array(z.string().uuid()).max(500).optional(),
+});
 const spaceParamsSchema = z.object({ spaceId: z.string().uuid() });
 const searchQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
@@ -42,13 +47,19 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
         body: {
           type: "object",
           required: ["name"],
-          properties: { name: { type: "string", minLength: 1, maxLength: 120 } },
+          properties: {
+            name: { type: "string", minLength: 1, maxLength: 120 },
+            teacherId: { type: "string", format: "uuid", nullable: true },
+            studentIds: { type: "array", items: { type: "string", format: "uuid" } },
+          },
         },
         response: {
           201: { description: "Space created." },
           400: { description: "Invalid request body." },
           401: { description: "Authentication required." },
           403: { description: "Admin role required." },
+          404: { description: "A chosen person was not found." },
+          409: { description: "A chosen person cannot be assigned (deactivated, or a Parent)." },
         },
       },
     },
@@ -59,12 +70,32 @@ export const spaceRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(401).send({ message: "Unauthorized" });
       }
 
+      // Database trips: 1 to check the people chosen (none if nobody was chosen), 1 to create.
+      const teacherId = parsed.data.teacherId ?? null;
+      const studentIds = [...new Set(parsed.data.studentIds ?? [])];
+      try {
+        await checkNewSpaceAssignments(teacherId, studentIds);
+      } catch (error) {
+        if (error instanceof AssignmentError) {
+          return reply.code(error.status as 400 | 403 | 404 | 409).send({ message: error.message });
+        }
+        throw error;
+      }
+
       const space = await prisma.space.create({
         data: {
           name: parsed.data.name,
           creatorId: request.currentUser.id,
           inviteTokenHash: hashSpaceToken(createSpaceToken()),
           observerTokenHash: hashSpaceToken(createSpaceToken()),
+          teacherId,
+          ...(studentIds.length
+            ? {
+                students: {
+                  create: studentIds.map((userId) => ({ userId, assignedById: request.currentUser!.id })),
+                },
+              }
+            : {}),
         },
         select: {
           id: true,

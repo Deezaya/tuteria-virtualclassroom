@@ -327,6 +327,10 @@ fieldset.users-field {
   margin-top: 12px;
 }
 
+.users-space-search.search-box {
+  width: 100%;
+}
+
 .users-space-list {
   display: flex;
   max-height: 210px;

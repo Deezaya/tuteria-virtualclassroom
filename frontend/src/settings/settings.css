@@ -314,3 +314,12 @@
     flex: 1;
   }
 }
+
+/* Assign space, for an Admin looking at one space. */
+.settings-assign {
+  padding-bottom: 18px;
+}
+
+.settings-assign h2 {
+  margin-bottom: 12px;
+}

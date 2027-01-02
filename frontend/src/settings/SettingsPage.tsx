@@ -11,6 +11,7 @@ import {
   type Space,
 } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { AssignSpaceDrawer } from "../spaces/SpaceDrawers";
 import "./settings.css";
 
 const ALL_SPACES = "all";
@@ -114,6 +115,8 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  /** Assign space for the chosen space (Admin only); loads only when opened. */
+  const [assignOpen, setAssignOpen] = useState(false);
 
   const dirty = useMemo(
     () => saved !== null && draft !== null && !sameSettings(saved, draft),
@@ -225,6 +228,7 @@ export function SettingsPage() {
   }
 
   const inSpace = target !== ALL_SPACES;
+  const chosenSpace = inSpace ? spaces.find((space) => space.id === target) : undefined;
   const isCustom = (read: (settings: ClassSettings) => unknown): boolean =>
     inSpace && draft !== null && organisation !== null && read(draft) !== read(organisation);
 
@@ -369,6 +373,18 @@ export function SettingsPage() {
             </button>
           </div>
         </>
+      )}
+
+      {isAdmin && inSpace && chosenSpace && (
+        <div className="settings-card settings-assign">
+          <h2>Teacher and students</h2>
+          <button className="settings-secondary" onClick={() => setAssignOpen(true)} type="button">
+            Assign space
+          </button>
+        </div>
+      )}
+      {assignOpen && chosenSpace && (
+        <AssignSpaceDrawer onClose={() => setAssignOpen(false)} space={chosenSpace} />
       )}
     </section>
   );
