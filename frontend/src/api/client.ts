@@ -108,10 +108,14 @@ export function getSpaces(options: {
   return request<{ spaces: Space[] }>(`/spaces${suffix}`);
 }
 
-export function createSpace(name: string): Promise<{ space: SpaceRecord }> {
+/** New space (Admin only), optionally with its Teacher and Students: one request. */
+export function createSpace(
+  name: string,
+  assignments: { teacherId?: string | null; studentIds?: string[] } = {},
+): Promise<{ space: SpaceRecord }> {
   return request<{ space: SpaceRecord }>("/spaces", {
     method: "POST",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, ...assignments }),
   });
 }
 
@@ -863,6 +867,61 @@ export function checkAccountInvite(token: string): Promise<{
 
 export function acceptAccountInvite(token: string, password: string): Promise<{ email: string }> {
   return request("/account-invites/accept", { method: "POST", body: JSON.stringify({ token, password }) });
+}
+
+// ---------- Assign space (Admin only; a space's Teacher may view its class list)
+
+/** "invited": the account exists but the invite has not been accepted yet. */
+export type PersonStatus = "active" | "invited" | "deactivated";
+export type Person = { id: string; name: string; email: string; type: UserRole; status: PersonStatus };
+export type SpaceAssignments = {
+  space: { id: string; name: string };
+  teacher: Person | null;
+  students: Person[];
+};
+/** What a Teacher sees of their own space: names only, view only. */
+export type SpaceClassList = {
+  space: { id: string; name: string };
+  teacher: { id: string; name: string } | null;
+  students: Array<{ id: string; name: string }>;
+};
+
+/** People whose name or email contains the text (not case-sensitive). */
+export function lookupPeople(text: string, signal?: AbortSignal): Promise<{ people: Person[] }> {
+  return request(`/users/lookup?${new URLSearchParams({ q: text }).toString()}`, { signal });
+}
+
+export function getSpaceAssignments(spaceId: string): Promise<SpaceAssignments> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/assignments`);
+}
+
+export function getSpaceClassList(spaceId: string): Promise<SpaceClassList> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/assignments`);
+}
+
+/** Sets, replaces or removes (null) the Teacher. `currentTeacherId` is who the Admin saw there. */
+export function setSpaceTeacher(
+  spaceId: string,
+  userId: string | null,
+  currentTeacherId: string | null,
+): Promise<{ teacher: Person | null }> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/teacher`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, currentTeacherId }),
+  });
+}
+
+export function addSpaceStudent(spaceId: string, userId: string): Promise<{ student: Person }> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/students`, {
+    method: "POST",
+    body: JSON.stringify({ userId }),
+  });
+}
+
+export function removeSpaceStudent(spaceId: string, userId: string): Promise<{ removed: boolean }> {
+  return request(`/spaces/${encodeURIComponent(spaceId)}/students/${encodeURIComponent(userId)}`, {
+    method: "DELETE",
+  });
 }
 
 export function getCurrentUser(): Promise<UserResponse> {

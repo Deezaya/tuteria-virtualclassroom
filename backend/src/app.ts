@@ -25,6 +25,7 @@ import { spaceRoutes } from "./modules/spaces/routes.js";
 import { libraryRoutes } from "./modules/library/routes.js";
 import { settingsRoutes } from "./modules/settings/routes.js";
 import { userRoutes } from "./modules/users/routes.js";
+import { spaceAssignmentRoutes } from "./modules/space-assignments/routes.js";
 import { registerAuthDecorators } from "./plugins/auth.js";
 
 
@@ -124,6 +125,7 @@ export function buildApp() {
   app.register(libraryRoutes);
   app.register(settingsRoutes);
   app.register(userRoutes);
+  app.register(spaceAssignmentRoutes);
   app.register(sessionRoutes);
   app.register(sessionFeatureRoutes);
 
